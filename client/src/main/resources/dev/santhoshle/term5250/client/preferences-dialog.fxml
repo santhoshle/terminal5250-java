@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.ButtonType?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+
+<DialogPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="dev.santhoshle.term5250.client.controller.PreferencesController"
+            headerText="Preferences">
+    <buttonTypes>
+        <ButtonType fx:constant="OK" />
+        <ButtonType fx:constant="CANCEL" />
+    </buttonTypes>
+    <content>
+        <GridPane hgap="8" vgap="8">
+            <padding>
+                <Insets top="8" right="8" bottom="8" left="8" />
+            </padding>
+            <columnConstraints>
+                <ColumnConstraints minWidth="110" />
+                <ColumnConstraints minWidth="180" />
+            </columnConstraints>
+
+            <Label text="Font Size:" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+            <ComboBox fx:id="fontSizeCombo" maxWidth="Infinity" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+            <Label text="Color Scheme:" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+            <ComboBox fx:id="colorSchemeCombo" maxWidth="Infinity" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+            <Label text="Cursor Blink:" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+            <CheckBox fx:id="cursorBlinkCheckBox" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+        </GridPane>
+    </content>
+</DialogPane>

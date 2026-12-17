@@ -1,0 +1,15 @@
+target/
+*.class
+*.log
+.idea/
+*.iml
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
+dependency-reduced-pom.xml
+*.woff2
+!static/fonts/PLACEHOLDER.md

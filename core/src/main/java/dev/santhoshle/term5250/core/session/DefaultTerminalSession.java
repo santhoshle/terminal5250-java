@@ -1,0 +1,347 @@
+package dev.santhoshle.term5250.core.session;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import dev.santhoshle.term5250.core.api.ScreenField;
+import dev.santhoshle.term5250.core.api.SessionListener;
+import dev.santhoshle.term5250.core.api.TerminalScreen;
+import dev.santhoshle.term5250.core.api.TerminalSession;
+import dev.santhoshle.term5250.core.codec.EbcdicConverter;
+import dev.santhoshle.term5250.core.config.CodePage;
+import dev.santhoshle.term5250.core.config.SessionConfig;
+import dev.santhoshle.term5250.core.event.KeyboardLockEvent;
+import dev.santhoshle.term5250.core.event.ScreenUpdateEvent;
+import dev.santhoshle.term5250.core.event.SessionStateEvent;
+import dev.santhoshle.term5250.core.keyboard.EditKey;
+import dev.santhoshle.term5250.core.keyboard.KeyboardLock;
+import dev.santhoshle.term5250.core.protocol.AidKey;
+import dev.santhoshle.term5250.core.protocol.DataStreamParser;
+import dev.santhoshle.term5250.core.protocol.TelnetClient;
+import dev.santhoshle.term5250.core.protocol.Tn5250Stream;
+import dev.santhoshle.term5250.core.screen.CursorPosition;
+import dev.santhoshle.term5250.core.screen.FieldMap;
+import dev.santhoshle.term5250.core.screen.ScreenBuffer;
+
+/**
+ * Default {@link TerminalSession} implementation. Owns a two-thread executor per the
+ * project's threading model: a network thread ({@code tn5250-network-0}) that runs
+ * {@link TelnetClient}'s blocking read loop, and a parser thread ({@code tn5250-parser-0})
+ * that drains framed GDS records from a queue and feeds them to a {@link DataStreamParser}.
+ * {@link SessionListener} callbacks fired from within screen updates run synchronously on
+ * the parser thread; the keyboard-lock event fired directly from {@link #sendKey} runs
+ * synchronously on the caller's own thread, since it is a direct, local consequence of that
+ * call rather than something arriving from the network.
+ */
+public final class DefaultTerminalSession implements TerminalSession {
+
+    private static final Logger log = LoggerFactory.getLogger(DefaultTerminalSession.class);
+
+    private final List<SessionListener> listeners = new CopyOnWriteArrayList<>();
+    private final KeyboardLock keyboardLock = new KeyboardLock();
+
+    private volatile SessionState state = SessionState.DISCONNECTED;
+    private volatile SessionConfig config;
+    private volatile ScreenBuffer screenBuffer = new ScreenBuffer(24, 80);
+    private volatile FieldMap fieldMap = new FieldMap();
+    private volatile TelnetClient telnetClient;
+    private volatile DataStreamParser parser;
+    private volatile ExecutorService executor;
+    private volatile LinkedBlockingQueue<byte[]> recordQueue;
+
+    @Override
+    public void connect(SessionConfig config) throws IOException {
+        if (state == SessionState.CONNECTED || state == SessionState.CONNECTING) {
+            throw new IllegalStateException("Session is already " + state);
+        }
+
+        shutdownExecutor();
+        keyboardLock.unlock();
+        this.config = config;
+        this.screenBuffer = new ScreenBuffer(config.rows(), config.cols());
+        this.fieldMap = new FieldMap();
+        this.recordQueue = new LinkedBlockingQueue<>();
+
+        transitionTo(SessionState.CONNECTING);
+
+        this.executor = Executors.newFixedThreadPool(2, new NamedThreadFactory());
+        TelnetClient client = new TelnetClient(config.host(), config.port(), config.useTls(),
+            config.connectTimeoutMs(), config.readTimeoutMs(),
+            TelnetClient.terminalTypeFor(config.rows(), config.cols()), config.deviceName(),
+            recordQueue, listeners, () -> transitionTo(SessionState.ERROR),
+            () -> transitionTo(SessionState.DISCONNECTED));
+        this.telnetClient = client;
+        this.parser = new DataStreamParser(screenBuffer, fieldMap, config.codePage(), keyboardLock,
+            listeners, client::sendRecord);
+
+        try {
+            client.connect();
+        } catch (IOException e) {
+            for (SessionListener listener : listeners) {
+                listener.onError(e);
+            }
+            transitionTo(SessionState.ERROR);
+            shutdownExecutor();
+            throw e;
+        }
+
+        // Announce CONNECTED before the read loop starts, so an immediate close by the host
+        // cannot be overwritten by it.
+        transitionTo(SessionState.CONNECTED);
+
+        executor.execute(client::runReadLoop);
+        executor.execute(this::parserLoop);
+    }
+
+    private void parserLoop() {
+        try {
+            while (true) {
+                byte[] record = recordQueue.take();
+                parser.parseRecord(record);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Override
+    public void disconnect() {
+        if (state == SessionState.DISCONNECTED) {
+            shutdownExecutor(); // the host may have closed the connection, leaving the parser thread
+            return;
+        }
+        TelnetClient client = this.telnetClient;
+        if (client != null) {
+            client.disconnect();
+        }
+        shutdownExecutor();
+        transitionTo(SessionState.DISCONNECTED);
+    }
+
+    private void shutdownExecutor() {
+        ExecutorService ex = this.executor;
+        if (ex == null) {
+            return;
+        }
+        ex.shutdownNow();
+        try {
+            if (!ex.awaitTermination(2, TimeUnit.SECONDS)) {
+                log.warn("Session executor did not terminate within the shutdown timeout");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Override
+    public void sendKey(AidKey aid) {
+        if (state != SessionState.CONNECTED) {
+            log.warn("Cannot send key {} while session is {}", aid, state);
+            return;
+        }
+
+        if (keyboardLock.isLocked() && aid != AidKey.SYS_REQ) {
+            log.debug("Keyboard is locked; ignoring {}", aid);
+            return;
+        }
+
+        keyboardLock.lock();
+        fireKeyboardLock(true, "AID " + aid + " sent");
+
+        byte[] record = aid == AidKey.SYS_REQ
+            ? Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_NO_OP, Tn5250Stream.FLAG_SYS_REQ, new byte[0])
+            : Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_PUT_GET, 0, buildAidPayload(aid));
+        try {
+            telnetClient.sendRecord(record);
+        } catch (IOException e) {
+            log.warn("Failed to send AID {}: {}", aid, e.getMessage());
+            for (SessionListener listener : listeners) {
+                listener.onError(e);
+            }
+        }
+    }
+
+    /**
+     * Builds the inbound 5250 data for an AID key: 1-based cursor row and column, the AID
+     * byte, then the field data the host's pending Read command asks for. Read MDT Fields
+     * sends each modified field as SBA + data (trailing blanks trimmed); Read Input Fields
+     * sends every input field's full contents back to back. Keys that never carry data
+     * (Help, Print, Clear, Record Backspace) send the header only.
+     */
+    private byte[] buildAidPayload(AidKey aid) {
+        ScreenBuffer buffer = this.screenBuffer;
+        CodePage codePage = config.codePage();
+        CursorPosition cursor = buffer.getCursor();
+
+        ByteArrayOutputStream payload = new ByteArrayOutputStream();
+        payload.write(cursor.row() + 1);
+        payload.write(cursor.col() + 1);
+        payload.write(aid.code);
+
+        boolean carriesData = switch (aid) {
+            case HELP, PRINT, CLEAR, RECORD_BS, SYS_REQ -> false;
+            default -> true;
+        };
+        if (!carriesData) {
+            return payload.toByteArray();
+        }
+
+        boolean allInputFields = parser.getPendingReadCommand() == Tn5250Stream.CMD_READ_INPUT_FIELDS;
+        for (ScreenField field : this.fieldMap.getFields()) {
+            if (field.isProtected()) {
+                continue;
+            }
+            if (allInputFields) {
+                payload.writeBytes(EbcdicConverter.toBytes(field.getValue(), codePage));
+            } else if (field.isModified()) {
+                payload.write(0x11); // SBA
+                payload.write(field.getStartRow() + 1);
+                payload.write(field.getStartCol() + 1);
+                payload.writeBytes(EbcdicConverter.toBytes(field.getValue().stripTrailing(), codePage));
+            }
+        }
+        return payload.toByteArray();
+    }
+
+    @Override
+    public void sendKeys(String text) {
+        if (acceptsInput() && editor().type(text)) {
+            notifyScreenUpdate();
+        }
+    }
+
+    @Override
+    public void edit(EditKey key) {
+        if (key == EditKey.RESET) {
+            if (keyboardLock.isLocked()) {
+                keyboardLock.unlock();
+                fireKeyboardLock(false, "reset by user");
+            }
+        } else if (acceptsInput()) {
+            editor().apply(key);
+            notifyScreenUpdate();
+        }
+    }
+
+    @Override
+    public void moveCursor(int row, int col) {
+        ScreenBuffer buffer = this.screenBuffer;
+        if (acceptsInput() && row >= 0 && row < buffer.getRows() && col >= 0 && col < buffer.getCols()) {
+            buffer.setCursor(row, col);
+            notifyScreenUpdate();
+        }
+    }
+
+    @Override
+    public boolean isKeyboardLocked() {
+        return keyboardLock.isLocked();
+    }
+
+    @Override
+    public void setFieldValue(int fieldIndex, String value) {
+        if (!acceptsInput()) {
+            return;
+        }
+        List<ScreenField> fields = this.fieldMap.getFields();
+        if (fieldIndex < 0 || fieldIndex >= fields.size()) {
+            throw new IndexOutOfBoundsException("No field at index " + fieldIndex);
+        }
+        ScreenField field = fields.get(fieldIndex);
+        screenBuffer.setCursor(field.getStartRow(), field.getStartCol());
+        if (!field.isProtected() && editor().type(padTo(value, field.getLength()))) {
+            notifyScreenUpdate();
+        }
+    }
+
+    private boolean acceptsInput() {
+        return state == SessionState.CONNECTED && !keyboardLock.isLocked();
+    }
+
+    private FieldEditor editor() {
+        return new FieldEditor(screenBuffer, fieldMap);
+    }
+
+    private void fireKeyboardLock(boolean locked, String reason) {
+        KeyboardLockEvent event = new KeyboardLockEvent(locked, reason);
+        for (SessionListener listener : listeners) {
+            listener.onKeyboardLock(event);
+        }
+    }
+
+    /**
+     * Local edits (typed characters, programmatic field writes) change the screen without any
+     * host traffic, so listeners must be told explicitly or the UI never redraws them.
+     */
+    private void notifyScreenUpdate() {
+        ScreenUpdateEvent event = new ScreenUpdateEvent(
+            screenBuffer.snapshot(fieldMap.getFields()));
+        for (SessionListener listener : listeners) {
+            listener.onScreenUpdate(event);
+        }
+    }
+
+    private static String padTo(String value, int length) {
+        if (value.length() >= length) {
+            return value.substring(0, length);
+        }
+        StringBuilder sb = new StringBuilder(value);
+        while (sb.length() < length) {
+            sb.append(' ');
+        }
+        return sb.toString();
+    }
+
+    @Override
+    public TerminalScreen getScreen() {
+        return screenBuffer.snapshot(fieldMap.getFields());
+    }
+
+    @Override
+    public SessionState getState() {
+        return state;
+    }
+
+    @Override
+    public void addListener(SessionListener listener) {
+        listeners.add(listener);
+    }
+
+    @Override
+    public void removeListener(SessionListener listener) {
+        listeners.remove(listener);
+    }
+
+    private void transitionTo(SessionState newState) {
+        SessionState previous = this.state;
+        this.state = newState;
+        SessionStateEvent event = new SessionStateEvent(previous, newState);
+        for (SessionListener listener : listeners) {
+            listener.onStateChange(event);
+        }
+    }
+
+    private static final class NamedThreadFactory implements ThreadFactory {
+        private static final String[] NAMES = {"tn5250-network-0", "tn5250-parser-0"};
+        private final AtomicInteger count = new AtomicInteger();
+
+        @Override
+        public Thread newThread(Runnable r) {
+            int index = count.getAndIncrement();
+            String name = index < NAMES.length ? NAMES[index] : "tn5250-worker-" + index;
+            Thread thread = new Thread(r, name);
+            thread.setDaemon(true);
+            return thread;
+        }
+    }
+}

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.ButtonType?>
+<?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.VBox?>
+
+<DialogPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="dev.santhoshle.term5250.client.controller.AboutController"
+            headerText="TN5250 Emulator">
+    <buttonTypes>
+        <ButtonType fx:constant="OK" />
+    </buttonTypes>
+    <content>
+        <VBox spacing="8">
+            <padding>
+                <Insets top="8" right="8" bottom="8" left="8" />
+            </padding>
+            <Label fx:id="versionLabel" wrapText="true" />
+        </VBox>
+    </content>
+</DialogPane>

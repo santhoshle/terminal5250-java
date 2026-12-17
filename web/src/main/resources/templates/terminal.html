@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="'TN5250 - ' + ${system.displayName()}">TN5250 Terminal</title>
+    <link rel="stylesheet" th:href="@{/css/terminal.css}"/>
+</head>
+<body class="terminal-page"
+      th:attr="data-system-id=${system.id()},data-ws-url=@{/ws/terminal}">
+
+<header class="term-header">
+    <span class="term-header-name" th:text="${system.displayName()}">System</span>
+    <span id="status" class="status status-disconnected">DISCONNECTED</span>
+    <span id="cursor-pos" class="cursor-pos">Row 1, Col 1</span>
+    <a class="back-link" th:unless="${singleSystem}" th:href="@{/}">&larr; Systems</a>
+</header>
+
+<main class="term-main">
+    <canvas id="terminal-canvas" tabindex="0"></canvas>
+</main>
+
+<footer class="term-footer">
+    <span>Enter</span>
+    <span>Tab / Shift+Tab = field</span>
+    <span>Ctrl+Enter = Field Exit</span>
+    <span>Alt+R = Reset</span>
+    <span>F1&ndash;F24 (Shift+F1&ndash;F12 = F13&ndash;F24)</span>
+    <span>PageUp/PageDown</span>
+    <span>Esc = Clear</span>
+    <span>PrintScreen = Print</span>
+</footer>
+
+<script th:src="@{/js/terminal.js}"></script>
+</body>
+</html>

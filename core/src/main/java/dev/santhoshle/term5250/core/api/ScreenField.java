@@ -1,0 +1,25 @@
+package dev.santhoshle.term5250.core.api;
+
+import dev.santhoshle.term5250.core.screen.CellAttribute;
+
+/**
+ * A single input/output field parsed from the 5250 data stream.
+ */
+public interface ScreenField {
+
+    int getStartRow();
+
+    int getStartCol();
+
+    int getLength();
+
+    CellAttribute getAttribute();
+
+    String getValue();
+
+    boolean isProtected();
+
+    boolean isNumeric();
+
+    boolean isModified();
+}

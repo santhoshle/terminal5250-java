@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.ButtonType?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+
+<DialogPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="dev.santhoshle.term5250.client.controller.ConnectDialogController"
+            headerText="Connect to an IBM i host">
+    <buttonTypes>
+        <ButtonType fx:constant="OK" />
+        <ButtonType fx:constant="CANCEL" />
+    </buttonTypes>
+    <content>
+        <GridPane hgap="8" vgap="8">
+            <padding>
+                <Insets top="8" right="8" bottom="8" left="8" />
+            </padding>
+            <columnConstraints>
+                <ColumnConstraints minWidth="110" />
+                <ColumnConstraints minWidth="220" />
+            </columnConstraints>
+
+            <Label text="Host:" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+            <TextField fx:id="hostField" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+            <Label text="Port:" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+            <TextField fx:id="portField" text="23" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+            <Label text="Device Name:" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+            <TextField fx:id="deviceNameField" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+
+            <Label text="Code Page:" GridPane.rowIndex="3" GridPane.columnIndex="0" />
+            <ComboBox fx:id="codePageCombo" maxWidth="Infinity" GridPane.rowIndex="3" GridPane.columnIndex="1" />
+
+            <Label text="Use TLS:" GridPane.rowIndex="4" GridPane.columnIndex="0" />
+            <CheckBox fx:id="tlsCheckBox" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+
+            <Label text="Save as:" GridPane.rowIndex="5" GridPane.columnIndex="0" />
+            <TextField fx:id="saveAsField" GridPane.rowIndex="5" GridPane.columnIndex="1" />
+        </GridPane>
+    </content>
+</DialogPane>

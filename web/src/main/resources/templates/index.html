@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title>TN5250 Web Terminal</title>
+    <link rel="stylesheet" th:href="@{/css/terminal.css}"/>
+</head>
+<body class="index-page">
+<header class="app-header">
+    <h1>TN5250 Web Terminal</h1>
+    <p class="subtitle">Select an AS/400 system to connect to.</p>
+</header>
+
+<main class="system-list">
+    <table th:if="${!systems.isEmpty()}">
+        <thead>
+        <tr>
+            <th>System</th>
+            <th></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="system : ${systems}">
+            <td th:text="${system.displayName()}">System name</td>
+            <td>
+                <a class="connect-link" th:href="@{/terminal(system=${system.id()})}">Connect</a>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+    <p th:if="${systems.isEmpty()}">No systems are configured. Add entries under
+        <code>tn5250.systems</code> in application.properties.</p>
+</main>
+
+<footer class="app-footer">
+    <p>TN5250 Emulator v0.1.0-alpha &mdash; work in progress &mdash; Apache 2.0</p>
+</footer>
+</body>
+</html>

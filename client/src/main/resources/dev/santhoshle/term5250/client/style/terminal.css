@@ -1,0 +1,18 @@
+.root {
+    -fx-font-family: "Segoe UI", sans-serif;
+}
+
+.status-bar {
+    -fx-background-color: #1e1e1e;
+    -fx-border-color: #3a3a3a;
+    -fx-border-width: 1 0 0 0;
+}
+
+.status-bar .label {
+    -fx-text-fill: #d0d0d0;
+    -fx-font-size: 11px;
+}
+
+.tab-pane {
+    -fx-tab-min-width: 90px;
+}

@@ -1,0 +1,178 @@
+/* IBM 3270 font is referenced by URL only — the actual .woff2 is not bundled (BSD-3-Clause,
+   https://github.com/rbanffy/3270font/releases). This @font-face simply fails to load when the
+   file is absent, and the font-family stack below falls back to Courier New / monospace. */
+@font-face {
+    font-family: 'IBM 3270';
+    src: url('/fonts/3270-Regular.woff2') format('woff2');
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+}
+
+:root {
+    --bg: #000000;
+    --fg: #33ff33;
+    --fg-dim: #1f9e1f;
+    --accent: #66ffff;
+    --danger: #ff5555;
+    --warn: #ffff55;
+    --panel-bg: #0a0a0a;
+    --border: #1f9e1f;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'IBM 3270', 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+}
+
+a {
+    color: var(--accent);
+}
+
+/* Index page */
+.app-header {
+    padding: 1.5rem 2rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.app-header h1 {
+    margin: 0 0 0.25rem;
+    font-size: 1.5rem;
+    letter-spacing: 0.05em;
+}
+
+.subtitle {
+    color: var(--fg-dim);
+    margin: 0 0 1rem;
+}
+
+.system-list {
+    padding: 1.5rem 2rem;
+    flex: 1;
+}
+
+.system-list table {
+    width: 100%;
+    max-width: 640px;
+    border-collapse: collapse;
+}
+
+.system-list th, .system-list td {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.connect-link {
+    border: 1px solid var(--fg);
+    padding: 0.15rem 0.75rem;
+    text-decoration: none;
+    display: inline-block;
+}
+
+.connect-link:hover {
+    background: var(--fg);
+    color: var(--bg);
+}
+
+.app-footer {
+    padding: 1rem 2rem;
+    color: var(--fg-dim);
+    font-size: 0.8rem;
+    border-top: 1px solid var(--border);
+}
+
+/* Terminal page */
+.term-header {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-bg);
+    flex-wrap: wrap;
+}
+
+.term-header-name {
+    font-weight: bold;
+    letter-spacing: 0.05em;
+}
+
+.status {
+    padding: 0.1rem 0.6rem;
+    border-radius: 3px;
+    font-size: 0.85rem;
+    letter-spacing: 0.05em;
+}
+
+.status-disconnected {
+    background: #333;
+    color: #aaa;
+}
+
+.status-connecting {
+    background: #4a3d00;
+    color: var(--warn);
+}
+
+.status-connected {
+    background: #003b00;
+    color: var(--fg);
+}
+
+.status-error {
+    background: #4a0000;
+    color: var(--danger);
+}
+
+.cursor-pos {
+    color: var(--fg-dim);
+    font-size: 0.85rem;
+}
+
+.back-link {
+    margin-left: auto;
+    font-size: 0.85rem;
+}
+
+.term-main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    overflow: auto;
+}
+
+#terminal-canvas {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    outline: none;
+}
+
+#terminal-canvas:focus {
+    border-color: var(--accent);
+}
+
+.term-footer {
+    display: flex;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    padding: 0.4rem 1rem;
+    border-top: 1px solid var(--border);
+    background: var(--panel-bg);
+    color: var(--fg-dim);
+    font-size: 0.8rem;
+}
