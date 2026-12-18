@@ -1,6 +1,7 @@
 package dev.santhoshle.term5250.core.screen;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -20,6 +21,16 @@ import dev.santhoshle.term5250.core.api.ScreenField;
  * {@code sendKeys}/{@code setFieldValue} on the owning session.
  */
 public final class FieldMap {
+
+    /** Transient editing state of a field, reset whenever its modified-data tag is. */
+    public enum Pending {
+        /** Typed into and not yet right-adjusted. */
+        ADJUST,
+        /** Field Exit required and not yet pressed. */
+        EXIT,
+        /** A Field Exit required field whose last position has been filled. */
+        FULL
+    }
 
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
     private final TreeMap<Integer, MutableField> fieldsByAttrAddress = new TreeMap<>();
@@ -47,9 +58,14 @@ public final class FieldMap {
      * address is replaced.
      */
     public void startField(int address, CellAttribute attribute, int length) {
+        startField(address, attribute, length, FieldFormat.NONE);
+    }
+
+    /** As above, for an input field carrying a Field Format Word. */
+    public void startField(int address, CellAttribute attribute, int length, FieldFormat format) {
         lock.writeLock().lock();
         try {
-            fieldsByAttrAddress.put(address, new MutableField(address, attribute, length));
+            fieldsByAttrAddress.put(address, new MutableField(address, attribute, length, format));
         } finally {
             lock.writeLock().unlock();
         }
@@ -61,6 +77,7 @@ public final class FieldMap {
         try {
             for (MutableField field : fieldsByAttrAddress.values()) {
                 field.modified = false;
+                field.pending.clear();
             }
         } finally {
             lock.writeLock().unlock();
@@ -275,6 +292,34 @@ public final class FieldMap {
         }
     }
 
+    /** Sets or clears editing state on the field starting at {@code dataStart}. */
+    public void setPending(int dataStart, Pending state, boolean on) {
+        lock.writeLock().lock();
+        try {
+            for (MutableField field : fieldsByAttrAddress.values()) {
+                if (field.length > 0 && field.dataStart == dataStart) {
+                    if (on) {
+                        field.pending.add(state);
+                    } else {
+                        field.pending.remove(state);
+                    }
+                }
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    public boolean isPending(int dataStart, Pending state) {
+        lock.readLock().lock();
+        try {
+            return fieldsByAttrAddress.values().stream()
+                .anyMatch(f -> f.dataStart == dataStart && f.pending.contains(state));
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
     private static String padOrTruncate(String value, int length) {
         if (value.length() == length) {
             return value;
@@ -294,12 +339,15 @@ public final class FieldMap {
         final int attrAddress;
         final CellAttribute attribute;
         final int explicitLength;
+        final FieldFormat format;
+        final EnumSet<Pending> pending = EnumSet.noneOf(Pending.class);
         int dataStart;
         int length;
         String value = "";
         boolean modified;
 
-        MutableField(int attrAddress, CellAttribute attribute, int explicitLength) {
+        MutableField(int attrAddress, CellAttribute attribute, int explicitLength, FieldFormat format) {
+            this.format = format;
             this.attrAddress = attrAddress;
             this.attribute = attribute;
             this.explicitLength = explicitLength;
@@ -307,7 +355,8 @@ public final class FieldMap {
         }
 
         MutableField copy() {
-            MutableField copy = new MutableField(attrAddress, attribute, explicitLength);
+            MutableField copy = new MutableField(attrAddress, attribute, explicitLength, format);
+            copy.pending.addAll(pending);
             copy.dataStart = dataStart;
             copy.length = length;
             copy.value = value;
@@ -317,7 +366,7 @@ public final class FieldMap {
 
         ScreenField toView(int cols) {
             int safeCols = Math.max(1, cols);
-            return new FieldView(dataStart / safeCols, dataStart % safeCols, length, attribute, value, modified);
+            return new FieldView(dataStart / safeCols, dataStart % safeCols, length, attribute, format, value, modified);
         }
     }
 
@@ -326,6 +375,7 @@ public final class FieldMap {
         int startCol,
         int length,
         CellAttribute attribute,
+        FieldFormat format,
         String value,
         boolean modified
     ) implements ScreenField {
@@ -348,6 +398,11 @@ public final class FieldMap {
         @Override
         public CellAttribute getAttribute() {
             return attribute;
+        }
+
+        @Override
+        public FieldFormat getFormat() {
+            return format;
         }
 
         @Override

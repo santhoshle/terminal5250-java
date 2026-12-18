@@ -19,4 +19,11 @@ public interface SessionListener {
     void onKeyboardLock(KeyboardLockEvent event);
 
     void onError(Throwable error);
+
+    /**
+     * A key was refused by a rule of the screen, such as a mandatory field left empty. The
+     * session stays usable; {@code message} is meant to be shown to the user.
+     */
+    default void onOperatorError(String message) {
+    }
 }

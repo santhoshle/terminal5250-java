@@ -9,6 +9,7 @@
     const ctx = canvas.getContext('2d');
     const statusEl = document.getElementById('status');
     const cursorPosEl = document.getElementById('cursor-pos');
+    const noticeEl = document.getElementById('notice');
 
     const FONT_SIZE = 16;
     const FONT = FONT_SIZE + "px 'IBM 3270', 'Courier New', monospace";
@@ -126,6 +127,7 @@
         cursorRow = msg.cursorRow;
         cursorCol = msg.cursorCol;
         keyboardLocked = msg.keyboardLocked;
+        noticeEl.textContent = '';
         cursorPosEl.textContent = 'Row ' + (cursorRow + 1) + ', Col ' + (cursorCol + 1);
         render();
     }
@@ -151,6 +153,9 @@
             switch (msg.type) {
                 case 'SCREEN_UPDATE':
                     applyScreenUpdate(msg);
+                    break;
+                case 'NOTICE':
+                    noticeEl.textContent = msg.message;
                     break;
                 case 'KEYBOARD':
                     keyboardLocked = msg.locked;
@@ -216,6 +221,12 @@
             return e.code === 'KeyR' && !e.ctrlKey ? 'RESET' : null;
         }
         if (e.ctrlKey || e.metaKey) {
+            if (e.ctrlKey && e.code === 'NumpadAdd') {
+                return 'FIELD_PLUS';
+            }
+            if (e.ctrlKey && e.code === 'NumpadSubtract') {
+                return 'FIELD_MINUS';
+            }
             return e.ctrlKey && e.key === 'Enter' ? 'FIELD_EXIT' : null;
         }
         if (e.key === 'Tab') {
@@ -236,6 +247,13 @@
     const FUNCTION_KEY_RE = /^F(\d{1,2})$/;
 
     canvas.addEventListener('keydown', (e) => {
+        // Attention interrupts the running program, so it works while the keyboard is locked.
+        if (e.altKey && !e.ctrlKey && e.code === 'KeyA') {
+            e.preventDefault();
+            sendAid('ATTN');
+            return;
+        }
+
         const editKey = editKeyFor(e);
         if (editKey === 'RESET') {
             e.preventDefault();

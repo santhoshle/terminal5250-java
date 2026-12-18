@@ -56,6 +56,7 @@ public final class ConnectDialogController {
     private TextField saveAsField;
 
     private final BooleanProperty valid = new SimpleBooleanProperty(false);
+    private boolean nameRequired;
 
     @FXML
     private void initialize() {
@@ -73,11 +74,13 @@ public final class ConnectDialogController {
         hostField.textProperty().addListener((obs, old, val) -> revalidate());
         portField.textProperty().addListener((obs, old, val) -> revalidate());
         deviceNameField.textProperty().addListener((obs, old, val) -> revalidate());
+        saveAsField.textProperty().addListener((obs, old, val) -> revalidate());
         revalidate();
     }
 
     private void revalidate() {
-        valid.set(isHostValid() && isPortValid() && isDeviceNameValid());
+        valid.set(isHostValid() && isPortValid() && isDeviceNameValid()
+            && (!nameRequired || !getSaveAsName().isBlank()));
     }
 
     private boolean isHostValid() {
@@ -105,6 +108,7 @@ public final class ConnectDialogController {
         deviceNameField.setText(saved.deviceName() == null ? "" : saved.deviceName());
         codePageCombo.getSelectionModel().select(saved.codePage());
         tlsCheckBox.setSelected(saved.useTls());
+        saveAsField.setText(saved.name());
     }
 
     private SessionConfig buildConfig() {
@@ -132,9 +136,20 @@ public final class ConnectDialogController {
         openAndConnectWithPrefill(owner, sessionManager, preferences, null, onConnected);
     }
 
-    private static void openAndConnectWithPrefill(Window owner, SessionManager sessionManager,
-                                                    ClientPreferences preferences, SavedSession prefill,
-                                                    Consumer<Result> onConnected) {
+    /** Asks the user to change a saved session; empty if they cancel. */
+    public static Optional<SavedSession> edit(Window owner, SavedSession existing) {
+        ConnectDialogController form = showForm(owner, existing, "Edit Saved Session", "Save", true);
+        if (form == null) {
+            return Optional.empty();
+        }
+        SessionConfig config = form.buildConfig();
+        return Optional.of(new SavedSession(form.getSaveAsName(), config.host(), config.port(),
+            config.deviceName(), config.codePage(), config.useTls()));
+    }
+
+    /** Shows the connection form; returns its controller if the user confirmed, else null. */
+    private static ConnectDialogController showForm(Window owner, SavedSession prefill, String title,
+                                                     String okText, boolean nameRequired) {
         DialogPane pane;
         ConnectDialogController controller;
         try {
@@ -145,13 +160,15 @@ public final class ConnectDialogController {
         } catch (IOException e) {
             throw new IllegalStateException("Failed to load connect-dialog.fxml", e);
         }
+        controller.nameRequired = nameRequired;
         if (prefill != null) {
             controller.prefill(prefill);
         }
+        controller.revalidate();
 
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setDialogPane(pane);
-        dialog.setTitle("New Connection");
+        dialog.setTitle(title);
         if (owner != null) {
             dialog.initOwner(owner);
         }
@@ -160,11 +177,18 @@ public final class ConnectDialogController {
         dialog.setResultConverter(buttonType -> buttonType);
 
         Node okButtonNode = pane.lookupButton(ButtonType.OK);
-        ((Button) okButtonNode).setText("Connect");
+        ((Button) okButtonNode).setText(okText);
         okButtonNode.disableProperty().bind(controller.valid.not());
 
         Optional<ButtonType> choice = dialog.showAndWait();
-        if (choice.isEmpty() || choice.get() != ButtonType.OK) {
+        return choice.isPresent() && choice.get() == ButtonType.OK ? controller : null;
+    }
+
+    private static void openAndConnectWithPrefill(Window owner, SessionManager sessionManager,
+                                                    ClientPreferences preferences, SavedSession prefill,
+                                                    Consumer<Result> onConnected) {
+        ConnectDialogController controller = showForm(owner, prefill, "New Connection", "Connect", false);
+        if (controller == null) {
             return;
         }
 
@@ -200,7 +224,7 @@ public final class ConnectDialogController {
             alert.getButtonTypes().setAll(retryType, ButtonType.CANCEL);
             Optional<ButtonType> retryChoice = alert.showAndWait();
             if (retryChoice.isPresent() && retryChoice.get() == retryType) {
-                SavedSession retryPrefill = new SavedSession("", config.host(), config.port(),
+                SavedSession retryPrefill = new SavedSession(saveAsName, config.host(), config.port(),
                     config.deviceName(), config.codePage(), config.useTls());
                 openAndConnectWithPrefill(owner, sessionManager, preferences, retryPrefill, onConnected);
             }

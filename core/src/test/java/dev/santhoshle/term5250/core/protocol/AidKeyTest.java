@@ -21,6 +21,7 @@ class AidKeyTest {
         EXPECTED.put(AidKey.PRINT, 0xF6);
         EXPECTED.put(AidKey.RECORD_BS, 0xF8);
         EXPECTED.put(AidKey.SYS_REQ, 0xF0);
+        EXPECTED.put(AidKey.ATTN, 0x00);
         EXPECTED.put(AidKey.PA1, 0x6C);
         EXPECTED.put(AidKey.PA2, 0x6E);
         EXPECTED.put(AidKey.PA3, 0x6B);
@@ -68,6 +69,6 @@ class AidKeyTest {
 
     @Test
     void fromCodeIsEmptyForUnknownByte() {
-        assertTrue(AidKey.fromCode(0x00).isEmpty());
+        assertTrue(AidKey.fromCode(0x01).isEmpty());
     }
 }

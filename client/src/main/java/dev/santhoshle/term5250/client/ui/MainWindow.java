@@ -10,7 +10,9 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.Toggle;
@@ -25,6 +27,7 @@ import dev.santhoshle.term5250.client.config.SavedSession;
 import dev.santhoshle.term5250.client.controller.AboutController;
 import dev.santhoshle.term5250.client.controller.ConnectDialogController;
 import dev.santhoshle.term5250.client.controller.PreferencesController;
+import dev.santhoshle.term5250.client.controller.SavedSessionsDialog;
 import dev.santhoshle.term5250.client.renderer.ColorScheme;
 import dev.santhoshle.term5250.core.api.TerminalSession;
 import dev.santhoshle.term5250.core.config.SessionConfig;
@@ -219,10 +222,15 @@ public final class MainWindow {
             Ctrl+F2 / F3 / F4      -> PA1 / PA2 / PA3
             Tab / Shift+Tab        -> Next / previous input field
             Arrows, mouse click    -> Move the cursor
+            Drag with the mouse    -> Select a block of the screen
+            Ctrl+C / Ctrl+Insert   -> Copy the selection
+            Ctrl+V / Shift+Insert  -> Paste at the cursor
             Home / End             -> First field / end of field text
             Backspace / Delete     -> Erase within the field
             Ctrl+Enter             -> Field Exit
+            Ctrl+Keypad + / -      -> Field Plus / Field Minus
             Alt+R                  -> Reset a stuck keyboard lock
+            Alt+A                  -> Attention
             """);
         alert.showAndWait();
     }
@@ -252,13 +260,23 @@ public final class MainWindow {
             MenuItem none = new MenuItem("(none saved)");
             none.setDisable(true);
             savedSessionsMenu.getItems().add(none);
-            return;
+            return; // nothing to manage
         }
         for (SavedSession session : saved.values()) {
             MenuItem item = new MenuItem(session.name() + " (" + session.host() + ")");
             item.setOnAction(e -> connectDirectly(session));
             savedSessionsMenu.getItems().add(item);
         }
+        addManageItem();
+    }
+
+    private void addManageItem() {
+        MenuItem manage = new MenuItem("Manage Saved Sessions...");
+        manage.setOnAction(e -> {
+            SavedSessionsDialog.show(stage, preferences);
+            refreshSavedSessionsMenu();
+        });
+        savedSessionsMenu.getItems().addAll(new SeparatorMenuItem(), manage);
     }
 
     private void connectDirectly(SavedSession saved) {
@@ -281,7 +299,9 @@ public final class MainWindow {
             alert.setHeaderText("Could not connect to " + saved.host() + ":" + saved.port());
             Throwable ex = task.getException();
             alert.setContentText(ex != null && ex.getMessage() != null ? ex.getMessage() : String.valueOf(ex));
-            alert.showAndWait();
+            ButtonType retry = new ButtonType("Retry");
+            alert.getButtonTypes().setAll(retry, ButtonType.CANCEL);
+            alert.showAndWait().filter(choice -> choice == retry).ifPresent(choice -> connectDirectly(saved));
         });
         Thread thread = new Thread(task, "tn5250-connect-" + saved.host());
         thread.setDaemon(true);
@@ -295,6 +315,7 @@ public final class MainWindow {
             statusBar.setHost(tab.getConfig().host() + ":" + tab.getConfig().port());
             statusBar.setState(tab.getState(), tab.isKeyboardLocked());
             statusBar.setCursorPosition(tab.getTerminalPane().getCursorPosition());
+            statusBar.setMessage(tab.getOperatorError());
         } else {
             disconnectMenuItem.setDisable(true);
             statusBar.clear();

@@ -17,6 +17,7 @@ public final class StatusBar extends HBox {
     private final Label hostLabel = new Label("Not connected");
     private final Label stateLabel = new Label(SessionState.DISCONNECTED.toString());
     private final Label cursorLabel = new Label("");
+    private final Label messageLabel = new Label("");
 
     public StatusBar() {
         setSpacing(16);
@@ -26,7 +27,7 @@ public final class StatusBar extends HBox {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        getChildren().addAll(hostLabel, spacer, stateLabel, cursorLabel);
+        getChildren().addAll(hostLabel, messageLabel, spacer, stateLabel, cursorLabel);
     }
 
     public void setHost(String host) {
@@ -41,7 +42,13 @@ public final class StatusBar extends HBox {
         cursorLabel.setText(cursor == null ? "" : "Row %d Col %d".formatted(cursor.row() + 1, cursor.col() + 1));
     }
 
+    /** Shows why a key was refused; null removes the message. */
+    public void setMessage(String message) {
+        messageLabel.setText(message == null ? "" : message);
+    }
+
     public void clear() {
+        setMessage(null);
         setHost(null);
         setState(SessionState.DISCONNECTED, false);
         setCursorPosition(null);

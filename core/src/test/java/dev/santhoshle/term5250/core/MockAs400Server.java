@@ -201,6 +201,38 @@ public final class MockAs400Server implements AutoCloseable {
     }
 
     /**
+     * A screen with a signed numeric field (row 5, length 6) and a zero-filled right-adjusted
+     * field (row 7, length 4), both starting at column 10 (0-based).
+     */
+    public static byte[] buildNumericScreen() {
+        ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        stream.writeBytes(new byte[] {0x04, 0x40});
+        stream.writeBytes(new byte[] {0x04, 0x11, 0x00, 0x08});
+        stream.writeBytes(new byte[] {0x11, 6, 10});
+        stream.writeBytes(new byte[] {0x1D, 0x47, 0x00, 0x24, 0x00, 0x06}); // signed numeric
+        stream.writeBytes(new byte[] {0x11, 8, 10});
+        stream.writeBytes(new byte[] {0x1D, 0x40, 0x05, 0x24, 0x00, 0x04}); // right adjust, zero fill
+        stream.writeBytes(new byte[] {0x04, 0x52, 0x00, 0x00});
+        return stream.toByteArray();
+    }
+
+    /**
+     * A screen with a mandatory-enter field (row 5) and an auto-enter field (row 7), both two
+     * characters long and starting at column 10 (0-based).
+     */
+    public static byte[] buildRulesScreen() {
+        ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        stream.writeBytes(new byte[] {0x04, 0x40});
+        stream.writeBytes(new byte[] {0x04, 0x11, 0x00, 0x08});
+        stream.writeBytes(new byte[] {0x11, 6, 10});
+        stream.writeBytes(new byte[] {0x1D, 0x40, 0x08, 0x24, 0x00, 0x02}); // mandatory enter
+        stream.writeBytes(new byte[] {0x11, 8, 10});
+        stream.writeBytes(new byte[] {0x1D, 0x40, (byte) 0x80, 0x24, 0x00, 0x02}); // auto enter
+        stream.writeBytes(new byte[] {0x04, 0x52, 0x00, 0x00});
+        return stream.toByteArray();
+    }
+
+    /**
      * Builds a minimal 5250 command stream: Clear Unit, then a Write To Display that defines
      * one 16-character input field at row 5, col 10 (0-based) containing "Hello 5250 World"
      * with the cursor on it, followed by Read MDT Fields.

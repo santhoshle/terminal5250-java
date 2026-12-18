@@ -180,4 +180,31 @@ class DataStreamParserTest {
         parser.parseRecord(Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_RESTORE_SCREEN, 0, token));
         assertEquals("MAIN", buffer.snapshot(fieldMap.getFields()).getText(0, 0, 4));
     }
+
+    private void writeErrorCode(String message) {
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        s.writeBytes(new byte[] {0x04, 0x21});
+        s.writeBytes(ebcdic(message));
+        parser.parseRecord(Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_PUT_GET, 0, s.toByteArray()));
+    }
+
+    private String lastLine() {
+        return buffer.snapshot(fieldMap.getFields()).getText(23, 0, 12);
+    }
+
+    @Test
+    void clearingAnErrorMessageBringsTheLineBack() {
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        s.writeBytes(new byte[] {0x04, 0x40, 0x04, 0x11, 0x00, 0x08, 0x11, 24, 1});
+        s.writeBytes(ebcdic("F3=Exit"));
+        parser.parseRecord(Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_PUT_GET, 0, s.toByteArray()));
+
+        writeErrorCode("Bad value");
+        writeErrorCode("Also bad");
+        assertEquals("Also bad    ", lastLine());
+
+        assertTrue(parser.clearErrorMessage());
+        assertEquals("F3=Exit     ", lastLine());
+        assertFalse(parser.clearErrorMessage());
+    }
 }

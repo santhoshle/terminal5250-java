@@ -151,9 +151,32 @@ public final class DefaultTerminalSession implements TerminalSession {
             return;
         }
 
+        if (aid == AidKey.ATTN) {
+            // Interrupts the running program, so it goes out even while the keyboard is
+            // locked. The lock is left alone: the host may not react at all.
+            sendRecord(aid, Tn5250Stream.wrapGds(
+                Tn5250Stream.OPCODE_NO_OP, Tn5250Stream.FLAG_ATTENTION, new byte[0]));
+            return;
+        }
+
         if (keyboardLock.isLocked() && aid != AidKey.SYS_REQ) {
             log.debug("Keyboard is locked; ignoring {}", aid);
             return;
+        }
+
+        clearErrorMessage();
+
+        if (carriesData(aid)) {
+            FieldEditor editor = editor();
+            editor.adjustPendingFields();
+            // Only Enter is checked: the host may mark any function key as one that leaves
+            // without sending data, and that key must not be blocked.
+            boolean ready = aid != AidKey.ENTER || editor.readyForEnter();
+            notifyScreenUpdate();
+            if (!ready) {
+                fireOperatorError(editor.error());
+                return;
+            }
         }
 
         keyboardLock.lock();
@@ -162,6 +185,10 @@ public final class DefaultTerminalSession implements TerminalSession {
         byte[] record = aid == AidKey.SYS_REQ
             ? Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_NO_OP, Tn5250Stream.FLAG_SYS_REQ, new byte[0])
             : Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_PUT_GET, 0, buildAidPayload(aid));
+        sendRecord(aid, record);
+    }
+
+    private void sendRecord(AidKey aid, byte[] record) {
         try {
             telnetClient.sendRecord(record);
         } catch (IOException e) {
@@ -189,11 +216,7 @@ public final class DefaultTerminalSession implements TerminalSession {
         payload.write(cursor.col() + 1);
         payload.write(aid.code);
 
-        boolean carriesData = switch (aid) {
-            case HELP, PRINT, CLEAR, RECORD_BS, SYS_REQ -> false;
-            default -> true;
-        };
-        if (!carriesData) {
+        if (!carriesData(aid)) {
             return payload.toByteArray();
         }
 
@@ -203,34 +226,68 @@ public final class DefaultTerminalSession implements TerminalSession {
                 continue;
             }
             if (allInputFields) {
-                payload.writeBytes(EbcdicConverter.toBytes(field.getValue(), codePage));
+                payload.writeBytes(fieldBytes(field, false, codePage));
             } else if (field.isModified()) {
                 payload.write(0x11); // SBA
                 payload.write(field.getStartRow() + 1);
                 payload.write(field.getStartCol() + 1);
-                payload.writeBytes(EbcdicConverter.toBytes(field.getValue().stripTrailing(), codePage));
+                payload.writeBytes(fieldBytes(field, true, codePage));
             }
         }
         return payload.toByteArray();
     }
 
+    private static boolean carriesData(AidKey aid) {
+        return switch (aid) {
+            case HELP, PRINT, CLEAR, RECORD_BS, SYS_REQ, ATTN -> false;
+            default -> true;
+        };
+    }
+
+    /**
+     * A field's contents as the host expects them. The sign position of a signed numeric
+     * field is not sent; a negative value is flagged by giving the last digit zone D.
+     */
+    private static byte[] fieldBytes(ScreenField field, boolean trim, CodePage codePage) {
+        String value = field.getValue();
+        boolean negative = false;
+        if (field.getFormat().signedNumeric()) {
+            negative = value.charAt(value.length() - 1) == '-';
+            value = value.substring(0, value.length() - 1);
+        }
+        byte[] bytes = EbcdicConverter.toBytes(trim ? value.stripTrailing() : value, codePage);
+        if (negative && bytes.length > 0 && (bytes[bytes.length - 1] & 0xF0) == 0xF0) {
+            bytes[bytes.length - 1] = (byte) (0xD0 | (bytes[bytes.length - 1] & 0x0F));
+        }
+        return bytes;
+    }
+
     @Override
     public void sendKeys(String text) {
-        if (acceptsInput() && editor().type(text)) {
-            notifyScreenUpdate();
+        if (acceptsInput()) {
+            // Typing over a host error message would mix it into the field's value.
+            clearErrorMessage();
+            FieldEditor editor = editor();
+            boolean changed = editor.type(text);
+            finishEdit(editor, changed);
         }
     }
 
     @Override
     public void edit(EditKey key) {
         if (key == EditKey.RESET) {
+            clearErrorMessage();
             if (keyboardLock.isLocked()) {
                 keyboardLock.unlock();
                 fireKeyboardLock(false, "reset by user");
             }
         } else if (acceptsInput()) {
-            editor().apply(key);
-            notifyScreenUpdate();
+            if (changesText(key)) {
+                clearErrorMessage();
+            }
+            FieldEditor editor = editor();
+            editor.apply(key);
+            finishEdit(editor, true);
         }
     }
 
@@ -238,7 +295,7 @@ public final class DefaultTerminalSession implements TerminalSession {
     public void moveCursor(int row, int col) {
         ScreenBuffer buffer = this.screenBuffer;
         if (acceptsInput() && row >= 0 && row < buffer.getRows() && col >= 0 && col < buffer.getCols()) {
-            buffer.setCursor(row, col);
+            editor().moveTo(buffer.address(row, col));
             notifyScreenUpdate();
         }
     }
@@ -258,8 +315,23 @@ public final class DefaultTerminalSession implements TerminalSession {
             throw new IndexOutOfBoundsException("No field at index " + fieldIndex);
         }
         ScreenField field = fields.get(fieldIndex);
+        clearErrorMessage();
         screenBuffer.setCursor(field.getStartRow(), field.getStartCol());
         if (!field.isProtected() && editor().type(padTo(value, field.getLength()))) {
+            notifyScreenUpdate();
+        }
+    }
+
+    private static boolean changesText(EditKey key) {
+        return switch (key) {
+            case BACKSPACE, DELETE, FIELD_EXIT, FIELD_PLUS, FIELD_MINUS -> true;
+            default -> false;
+        };
+    }
+
+    private void clearErrorMessage() {
+        DataStreamParser current = this.parser;
+        if (current != null && current.clearErrorMessage()) {
             notifyScreenUpdate();
         }
     }
@@ -269,7 +341,25 @@ public final class DefaultTerminalSession implements TerminalSession {
     }
 
     private FieldEditor editor() {
-        return new FieldEditor(screenBuffer, fieldMap);
+        return new FieldEditor(screenBuffer, fieldMap, config.codePage());
+    }
+
+    private void finishEdit(FieldEditor editor, boolean changed) {
+        if (changed) {
+            notifyScreenUpdate();
+        }
+        if (editor.error() != null) {
+            fireOperatorError(editor.error());
+        }
+        if (editor.autoEnterRequested()) {
+            sendKey(AidKey.ENTER);
+        }
+    }
+
+    private void fireOperatorError(String message) {
+        for (SessionListener listener : listeners) {
+            listener.onOperatorError(message);
+        }
     }
 
     private void fireKeyboardLock(boolean locked, String reason) {

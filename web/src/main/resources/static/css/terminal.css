@@ -110,6 +110,11 @@ a {
     letter-spacing: 0.05em;
 }
 
+.notice {
+    color: var(--warn);
+    font-size: 0.85rem;
+}
+
 .status {
     padding: 0.1rem 0.6rem;
     border-radius: 3px;

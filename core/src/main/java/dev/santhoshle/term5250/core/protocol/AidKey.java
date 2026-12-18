@@ -8,6 +8,7 @@ import java.util.Optional;
  * 5250 Attention Identifier (AID) byte values sent to the host to indicate which key
  * ended the current input cycle. {@link #SYS_REQ} is not a real AID byte: TN5250 signals
  * System Request with the SRQ flag in the GDS header, and the session handles it that way.
+ * {@link #ATTN} works the same way, with the ATN flag.
  */
 public enum AidKey {
     ENTER(0xF1),
@@ -18,6 +19,8 @@ public enum AidKey {
     PRINT(0xF6),
     RECORD_BS(0xF8),
     SYS_REQ(0xF0),
+    /** Attention; the value is only an identifier, it is never sent. */
+    ATTN(0x00),
     PA1(0x6C),
     PA2(0x6E),
     PA3(0x6B),

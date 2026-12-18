@@ -17,6 +17,7 @@ import dev.santhoshle.term5250.core.event.ScreenUpdateEvent;
 import dev.santhoshle.term5250.core.keyboard.KeyboardLock;
 import dev.santhoshle.term5250.core.screen.CellAttribute;
 import dev.santhoshle.term5250.core.screen.CursorPosition;
+import dev.santhoshle.term5250.core.screen.FieldFormat;
 import dev.santhoshle.term5250.core.screen.FieldMap;
 import dev.santhoshle.term5250.core.screen.ScreenBuffer;
 import dev.santhoshle.term5250.core.screen.ScreenCell;
@@ -67,6 +68,9 @@ public final class DataStreamParser {
 
     private volatile int pendingReadCommand = Tn5250Stream.CMD_READ_MDT_FIELDS;
     private int nextSaveId;
+    /** The screen before and after the error message now showing; null if there is none. */
+    private ScreenCell[] beforeError;
+    private ScreenCell[] withError;
     private int errorRow;
 
     /** Mutable position state while walking one order stream. */
@@ -95,6 +99,36 @@ public final class DataStreamParser {
      */
     public int getPendingReadCommand() {
         return pendingReadCommand;
+    }
+
+    /**
+     * Removes the host's error message, putting back what it was written over. Cells that
+     * have changed since the message was written are left alone. Safe to call from any thread.
+     *
+     * @return true if the screen changed
+     */
+    public synchronized boolean clearErrorMessage() {
+        if (beforeError == null) {
+            return false;
+        }
+        ScreenCell[] cells = buffer.copyCells();
+        boolean changed = false;
+        for (int i = 0; i < cells.length; i++) {
+            if (!beforeError[i].equals(withError[i]) && cells[i].equals(withError[i])) {
+                cells[i] = beforeError[i];
+                changed = true;
+            }
+        }
+        forgetErrorMessage();
+        if (changed) {
+            buffer.restore(cells, buffer.getCursor());
+        }
+        return changed;
+    }
+
+    private synchronized void forgetErrorMessage() {
+        beforeError = null;
+        withError = null;
     }
 
     /**
@@ -178,12 +212,18 @@ public final class DataStreamParser {
                     if (command == Tn5250Stream.CMD_WRITE_ERROR_CODE_TO_WINDOW) {
                         pos += 2; // window start/end columns
                     }
-                    CursorPosition saved = buffer.getCursor();
-                    Cursor cursor = new Cursor();
-                    cursor.address = buffer.address(errorRow, 0);
-                    pos = parseOrders(data, pos, cursor);
-                    if (!cursor.insertCursorSet) {
-                        buffer.setCursor(saved.row(), saved.col());
+                    synchronized (this) {
+                        clearErrorMessage(); // a second message must not hide the original line
+                        CursorPosition saved = buffer.getCursor();
+                        ScreenCell[] before = buffer.copyCells();
+                        Cursor cursor = new Cursor();
+                        cursor.address = buffer.address(errorRow, 0);
+                        pos = parseOrders(data, pos, cursor);
+                        if (!cursor.insertCursorSet) {
+                            buffer.setCursor(saved.row(), saved.col());
+                        }
+                        beforeError = before;
+                        withError = buffer.copyCells();
                     }
                     unlock = Boolean.TRUE;
                     screenChanged = true;
@@ -234,6 +274,7 @@ public final class DataStreamParser {
     }
 
     private void clearUnit() {
+        forgetErrorMessage();
         buffer.clear();
         fieldMap.clear();
         errorRow = buffer.getRows() - 1;
@@ -331,9 +372,11 @@ public final class DataStreamParser {
     private int startField(byte[] data, int pos, Cursor cursor, int size) {
         boolean input = false;
         int ffw1 = 0;
+        int ffw2 = 0;
         if ((data[pos] & 0xC0) == 0x40) {
             input = true;
             ffw1 = data[pos] & 0xFF;
+            ffw2 = data[pos + 1] & 0xFF;
             pos += 2;
         }
         while ((data[pos] & 0xE0) == 0x80) {
@@ -354,10 +397,9 @@ public final class DataStreamParser {
         if (input) {
             boolean bypass = (ffw1 & 0x20) != 0;
             boolean modified = (ffw1 & 0x08) != 0;
-            int shift = ffw1 & 0x07;
-            boolean numeric = shift == 0x03 || shift == 0x05 || shift == 0x07;
-            CellAttribute fieldAttr = attr.withField(bypass, numeric, modified);
-            fieldMap.startField(attrAddress, fieldAttr, length);
+            FieldFormat format = FieldFormat.fromFfw(ffw1, ffw2);
+            CellAttribute fieldAttr = attr.withField(bypass, format.numeric(), modified);
+            fieldMap.startField(attrAddress, fieldAttr, length, format);
             // Give every cell of the field the field's attribute (underline, nondisplay...)
             // while keeping whatever characters are already there.
             int address = cursor.address;

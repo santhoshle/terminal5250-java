@@ -114,10 +114,15 @@ keys, so both front ends reach the full 5250 AID set via modifier combinations:
 |-----------------------|---------------|
 | Tab / Shift + Tab     | Next / previous input field (local) |
 | Arrows, mouse click   | Move the cursor (local) |
+| Mouse drag            | Select a block of the screen (desktop) |
+| Ctrl + C / Ctrl + Insert | Copy the selection (desktop) |
+| Ctrl + V / Shift + Insert | Paste at the cursor (desktop) |
 | Home / End            | First field / end of field text (local) |
 | Backspace / Delete    | Erase within the field (local) |
 | Ctrl + Enter          | Field Exit (local) |
+| Ctrl + keypad + / -   | Field Plus / Field Minus (local) |
 | Alt + R               | Reset a stuck keyboard lock (local) |
+| Alt + A               | Attention     |
 | Enter                 | Enter         |
 | Esc                   | Clear         |
 | Page Up / Page Down   | Page Up / Page Down |

@@ -17,6 +17,8 @@ import dev.santhoshle.term5250.core.protocol.AidKey;
  *   Escape                -&gt; CLEAR
  *   Page Up / Page Down   -&gt; PAGE_UP / PAGE_DOWN
  *   Pause                 -&gt; SYS_REQ
+ *   Alt+A                 -&gt; ATTN
+ *   Ctrl+keypad + / -     -&gt; Field Plus / Field Minus (local)
  *   Print Screen          -&gt; PRINT
  *   Ctrl+Backspace        -&gt; RECORD_BS
  *   F1..F12               -&gt; F1..F12
@@ -40,7 +42,12 @@ public final class FxKeyboardMapper {
             return code == KeyCode.R ? Optional.of(EditKey.RESET) : Optional.empty();
         }
         if (event.isControlDown()) {
-            return code == KeyCode.ENTER ? Optional.of(EditKey.FIELD_EXIT) : Optional.empty();
+            return Optional.ofNullable(switch (code) {
+                case ENTER -> EditKey.FIELD_EXIT;
+                case ADD -> EditKey.FIELD_PLUS;
+                case SUBTRACT -> EditKey.FIELD_MINUS;
+                default -> null;
+            });
         }
         return Optional.ofNullable(switch (code) {
             case TAB -> event.isShiftDown() ? EditKey.BACKTAB : EditKey.TAB;
@@ -61,6 +68,9 @@ public final class FxKeyboardMapper {
         boolean shift = event.isShiftDown();
         boolean ctrl = event.isControlDown();
 
+        if (event.isAltDown() && !ctrl && code == KeyCode.A) {
+            return Optional.of(AidKey.ATTN);
+        }
         if (ctrl && code == KeyCode.F1) {
             return Optional.of(AidKey.HELP);
         }

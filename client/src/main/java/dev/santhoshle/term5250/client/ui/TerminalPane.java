@@ -6,18 +6,24 @@ import javafx.animation.AnimationTimer;
 import javafx.geometry.Bounds;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 
 import dev.santhoshle.term5250.client.input.FxKeyboardMapper;
+import dev.santhoshle.term5250.client.input.ScreenText;
 import dev.santhoshle.term5250.client.renderer.CellRenderer;
 import dev.santhoshle.term5250.client.renderer.ColorScheme;
 import dev.santhoshle.term5250.client.renderer.TerminalFont;
 import dev.santhoshle.term5250.core.api.TerminalScreen;
 import dev.santhoshle.term5250.core.api.TerminalSession;
+import dev.santhoshle.term5250.core.keyboard.EditKey;
 import dev.santhoshle.term5250.core.screen.CursorPosition;
 import dev.santhoshle.term5250.core.screen.ScreenCell;
 
@@ -43,6 +49,9 @@ public final class TerminalPane extends Region {
     private boolean cursorPhaseOn = true;
     private boolean blinkEnabled;
     private long lastToggleNanos;
+    // Selected rectangle: the cell where the drag started and the cell it has reached.
+    private int[] selectionStart;
+    private int[] selectionEnd;
     private Consumer<CursorPosition> onCursorMoved = c -> {
     };
 
@@ -57,7 +66,9 @@ public final class TerminalPane extends Region {
         canvas.setFocusTraversable(true);
         canvas.setOnKeyPressed(this::handleKeyPressed);
         canvas.setOnKeyTyped(this::handleKeyTyped);
-        canvas.setOnMouseClicked(this::handleMouseClicked);
+        canvas.setOnMousePressed(this::handleMousePressed);
+        canvas.setOnMouseDragged(this::handleMouseDragged);
+        canvas.setOnMouseReleased(this::handleMouseReleased);
 
         cursorTimer = new AnimationTimer() {
             @Override
@@ -160,6 +171,15 @@ public final class TerminalPane extends Region {
             }
         }
 
+        if (selectionStart != null && selectionEnd != null) {
+            int top = Math.min(selectionStart[0], selectionEnd[0]);
+            int left = Math.min(selectionStart[1], selectionEnd[1]);
+            int height = Math.abs(selectionStart[0] - selectionEnd[0]) + 1;
+            int width = Math.abs(selectionStart[1] - selectionEnd[1]) + 1;
+            gc.setFill(Color.rgb(90, 160, 255, 0.4));
+            gc.fillRect(left * cellWidth, top * cellHeight, width * cellWidth, height * cellHeight);
+        }
+
         if (logicalCursor != null && cursorPhaseOn) {
             int r = logicalCursor.row();
             int c = logicalCursor.col();
@@ -174,6 +194,17 @@ public final class TerminalPane extends Region {
         if (session == null) {
             return;
         }
+        if (isCopy(event)) {
+            copySelection();
+            event.consume();
+            return;
+        }
+        if (isPaste(event)) {
+            paste();
+            event.consume();
+            return;
+        }
+        clearSelection();
         FxKeyboardMapper.mapEdit(event).ifPresentOrElse(key -> {
             session.edit(key);
             event.consume();
@@ -195,10 +226,93 @@ public final class TerminalPane extends Region {
         event.consume();
     }
 
-    private void handleMouseClicked(MouseEvent event) {
+    private static boolean isCopy(KeyEvent event) {
+        return event.isControlDown() && !event.isAltDown()
+            && (event.getCode() == KeyCode.C || event.getCode() == KeyCode.INSERT);
+    }
+
+    private static boolean isPaste(KeyEvent event) {
+        return (event.isControlDown() && !event.isAltDown() && event.getCode() == KeyCode.V)
+            || (event.isShiftDown() && event.getCode() == KeyCode.INSERT);
+    }
+
+    /** Puts the selected rectangle on the clipboard and drops the selection. */
+    private void copySelection() {
+        if (screen != null && selectionStart != null && selectionEnd != null) {
+            ClipboardContent content = new ClipboardContent();
+            content.putString(ScreenText.copy(screen, selectionStart[0], selectionStart[1],
+                selectionEnd[0], selectionEnd[1]));
+            Clipboard.getSystemClipboard().setContent(content);
+        }
+        clearSelection();
+    }
+
+    /** Types the clipboard text at the cursor, one line per input field. */
+    private void paste() {
+        clearSelection();
+        String text = Clipboard.getSystemClipboard().getString();
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        boolean first = true;
+        for (String line : ScreenText.pasteLines(text)) {
+            if (!first) {
+                session.edit(EditKey.TAB);
+            }
+            session.sendKeys(line);
+            first = false;
+        }
+    }
+
+    private void clearSelection() {
+        if (selectionStart != null) {
+            selectionStart = null;
+            selectionEnd = null;
+            redraw();
+        }
+    }
+
+    private int[] cellAt(MouseEvent event) {
+        int rows = screen == null ? 1 : screen.getRows();
+        int cols = screen == null ? 1 : screen.getCols();
+        return new int[] {
+            Math.max(0, Math.min((int) (event.getY() / cellHeight), rows - 1)),
+            Math.max(0, Math.min((int) (event.getX() / cellWidth), cols - 1))
+        };
+    }
+
+    private void handleMousePressed(MouseEvent event) {
         canvas.requestFocus();
-        if (session != null && screen != null) {
-            session.moveCursor((int) (event.getY() / cellHeight), (int) (event.getX() / cellWidth));
+        if (screen != null) {
+            selectionStart = cellAt(event);
+            selectionEnd = null;
+            redraw();
+        }
+    }
+
+    private void handleMouseDragged(MouseEvent event) {
+        if (selectionStart != null) {
+            selectionEnd = cellAt(event);
+            redraw();
+        }
+    }
+
+    /** A press and release on the same cell is a click, which moves the cursor. */
+    private void handleMouseReleased(MouseEvent event) {
+        if (selectionStart == null) {
+            return;
+        }
+        int[] end = cellAt(event);
+        if (end[0] == selectionStart[0] && end[1] == selectionStart[1]) {
+            selectionStart = null;
+            selectionEnd = null;
+            if (session != null) {
+                session.moveCursor(end[0], end[1]);
+            }
+            redraw();
+        } else {
+            selectionEnd = end;
+            redraw();
         }
     }
 

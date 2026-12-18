@@ -70,6 +70,11 @@ public class WebSessionBridge implements SessionListener {
     }
 
     @Override
+    public void onOperatorError(String message) {
+        send(TerminalMessage.Notice.of(message));
+    }
+
+    @Override
     public void onError(Throwable error) {
         log.warn("Session error for ws session {}: {}", wsSession.getId(), error.toString());
         String message = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();

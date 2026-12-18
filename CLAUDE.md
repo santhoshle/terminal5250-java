@@ -124,11 +124,9 @@ a real IBM i since the editing and connection fixes of that date. The browser
 JavaScript has no tests and has not been run in a browser.
 
 **Core**
-- Numeric fields are not right-adjusted (**high**: host may misread values).
-- No Attention key (**high**).
-- Not implemented: mandatory entry/fill, auto-enter, field-exit-required, monocase,
-  Dup, Field +/-, insert mode, Read Immediate, windows (WDSF), extended attributes.
-- Host error messages overwrite a screen line; Reset does not restore it.
+- Mandatory entry/fill and field-exit-required are checked on Enter only, not on
+  function keys (the SOH command-key mask is not parsed).
+- Not implemented: Dup, insert mode, Read Immediate, windows (WDSF), extended attributes.
 - Disconnecting while still connecting can leave the socket open.
 - A runtime exception in a listener or the parser can silently stop screen updates.
 - Code pages 273, 280, 284, 285, 297 are unverified (280 is Italy; its comment is wrong).
@@ -136,10 +134,9 @@ JavaScript has no tests and has not been run in a browser.
 - `KeyboardMap`, `TelnetOption`, `ScreenOrder` appear unused.
 
 **Client**
-- No copy/paste; saved sessions cannot be edited or deleted; no automated tests.
+- No automated tests for the JavaFX classes (only `ScreenText` and preferences are tested).
 - Fixed 24x80, no scaling with the window; F11 goes to the host, not Full Screen.
-- `font.name` ignored; blink not drawn; Retry loses the "Save as" name; saved
-  sessions have no Retry; a comma in a session name breaks the list.
+- `font.name` ignored; blink not drawn.
 
 **Web**
 - No authentication, any origin may open the WebSocket, no HTTPS (**high** if
@@ -323,6 +320,7 @@ public enum AidKey {
     PRINT    (0xF6),
     RECORD_BS(0xF8),
     SYS_REQ  (0xF0),
+    ATTN     (0x00),    // identifier only; sent as a header flag
     PA1      (0x6C),
     PA2      (0x6E),
     PA3      (0x6B),
@@ -371,6 +369,21 @@ public enum AidKey {
 - Only unprotected fields are editable, and an edit never crosses a field boundary.
   A full field advances to the next one.
 - While the keyboard is locked, input and AID keys are ignored (except SysReq and Reset).
+- Right-adjust fields (FFW adjust 5/6, and signed numeric) are justified on Field Exit,
+  and otherwise when a typed-into field is left or an AID key is sent. This is more lenient
+  than a real 5250, which reports an error instead.
+- Signed numeric: the last position holds the sign and is not sent; a negative value goes
+  out with zone D on the last digit. Typed `-` / `+` act as Field Minus / Field Plus.
+- Attention (`AidKey.ATTN`, Alt+A) sends the ATN header flag, works while the keyboard is
+  locked and does not change the lock.
+- Field Format Word rules: monocase, auto enter, field exit required, mandatory entry
+  and mandatory fill. A refused key moves to the field and reports through
+  `SessionListener.onOperatorError`; it does not lock the keyboard.
+- A host error message is removed, and the line under it restored, by Reset, by typing or
+  editing, and by an AID key. It does not lock the keyboard.
+- Desktop copy takes a rectangle of the screen; paste types each line into the next
+  input field (Tab between lines). Hidden-field characters are blank in snapshots, so they
+  are never copied. Web has no copy/paste yet.
 - A clean close by the host moves the session to `DISCONNECTED`.
 - TLS must verify the certificate's host name, and handshake inside `connect()`.
 
@@ -569,6 +582,7 @@ All messages are JSON. Use a `type` discriminator field.
 { "type": "STATE", "state": "DISCONNECTED" }
 { "type": "ERROR",  "message": "Connection refused" }
 { "type": "KEYBOARD", "locked": true }
+{ "type": "NOTICE", "message": "This field is mandatory: enter a value" }
 ```
 
 **Browser → Server (key input):**

@@ -31,6 +31,7 @@ public final class SessionTab extends Tab {
 
     private SessionState state = SessionState.DISCONNECTED;
     private boolean keyboardLocked;
+    private String operatorError;
     private Consumer<SessionTab> onChanged = tab -> {
     };
 
@@ -47,10 +48,17 @@ public final class SessionTab extends Tab {
         setClosable(true);
 
         this.bridge = new FxSessionBridge(
-            terminalPane::applyScreen,
+            screen -> {
+                operatorError = null;
+                terminalPane.applyScreen(screen);
+            },
             this::handleStateChange,
             this::handleKeyboardLock,
-            this::handleError
+            this::handleError,
+            message -> {
+                operatorError = message;
+                onChanged.accept(this);
+            }
         );
         session.addListener(bridge);
         // The session is already connected by the time the tab exists, so read the current
@@ -91,6 +99,11 @@ public final class SessionTab extends Tab {
 
     public boolean isKeyboardLocked() {
         return keyboardLocked;
+    }
+
+    /** Why the last key was refused, or null. */
+    public String getOperatorError() {
+        return operatorError;
     }
 
     /** Disconnects the session and releases rendering resources; safe to call more than once. */

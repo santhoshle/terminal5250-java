@@ -8,7 +8,7 @@ import java.util.List;
  */
 public sealed interface TerminalMessage
     permits TerminalMessage.ScreenUpdate, TerminalMessage.StateChange, TerminalMessage.ErrorMessage,
-        TerminalMessage.KeyboardState {
+        TerminalMessage.KeyboardState, TerminalMessage.Notice {
 
     record ScreenUpdate(String type, int rows, int cols, List<CellDto> cells,
                          int cursorRow, int cursorCol, boolean keyboardLocked) implements TerminalMessage {
@@ -39,6 +39,17 @@ public sealed interface TerminalMessage
 
         public static KeyboardState of(boolean locked) {
             return new KeyboardState(null, locked);
+        }
+    }
+
+    /** Why a key was refused; the session carries on. */
+    record Notice(String type, String message) implements TerminalMessage {
+        public Notice {
+            type = "NOTICE";
+        }
+
+        public static Notice of(String message) {
+            return new Notice(null, message);
         }
     }
 

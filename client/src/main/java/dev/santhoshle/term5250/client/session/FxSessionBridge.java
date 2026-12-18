@@ -21,15 +21,18 @@ public final class FxSessionBridge implements SessionListener {
     private final Consumer<SessionStateEvent> onState;
     private final Consumer<Boolean> onKeyboardLock;
     private final Consumer<Throwable> onError;
+    private final Consumer<String> onOperatorError;
 
     public FxSessionBridge(Consumer<TerminalScreen> onScreen,
                             Consumer<SessionStateEvent> onState,
                             Consumer<Boolean> onKeyboardLock,
-                            Consumer<Throwable> onError) {
+                            Consumer<Throwable> onError,
+                            Consumer<String> onOperatorError) {
         this.onScreen = onScreen;
         this.onState = onState;
         this.onKeyboardLock = onKeyboardLock;
         this.onError = onError;
+        this.onOperatorError = onOperatorError;
     }
 
     @Override
@@ -45,6 +48,11 @@ public final class FxSessionBridge implements SessionListener {
     @Override
     public void onKeyboardLock(KeyboardLockEvent event) {
         Platform.runLater(() -> onKeyboardLock.accept(event.locked()));
+    }
+
+    @Override
+    public void onOperatorError(String message) {
+        Platform.runLater(() -> onOperatorError.accept(message));
     }
 
     @Override
