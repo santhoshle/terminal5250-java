@@ -50,6 +50,10 @@ public final class TerminalPane extends Region {
     private boolean blinkEnabled;
     private long lastToggleNanos;
     // Selected rectangle: the cell where the drag started and the cell it has reached.
+    // How the grid is fitted into the pane: a uniform scale and the offset that centres it.
+    private double scale = 1;
+    private double offsetX;
+    private double offsetY;
     private int[] selectionStart;
     private int[] selectionEnd;
     private Consumer<CursorPosition> onCursorMoved = c -> {
@@ -164,6 +168,10 @@ public final class TerminalPane extends Region {
 
         int rows = screen.getRows();
         int cols = screen.getCols();
+        fitGrid(rows, cols);
+        gc.save();
+        gc.translate(offsetX, offsetY);
+        gc.scale(scale, scale);
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
                 ScreenCell cell = screen.getCell(r, c);
@@ -188,6 +196,36 @@ public final class TerminalPane extends Region {
                 CellRenderer.drawCursor(gc, cell, c * cellWidth, r * cellHeight, cellWidth, cellHeight, font, colorScheme);
             }
         }
+        gc.restore();
+    }
+
+    /** Scales the grid to the largest size that fits the pane, keeping the cell proportions. */
+    private void fitGrid(int rows, int cols) {
+        double gridWidth = cols * cellWidth;
+        double gridHeight = rows * cellHeight;
+        scale = Math.max(0.1, Math.min(canvas.getWidth() / gridWidth, canvas.getHeight() / gridHeight));
+        offsetX = Math.max(0, (canvas.getWidth() - gridWidth * scale) / 2);
+        offsetY = Math.max(0, (canvas.getHeight() - gridHeight * scale) / 2);
+    }
+
+    @Override
+    protected double computePrefWidth(double height) {
+        return (screen == null ? 80 : screen.getCols()) * cellWidth;
+    }
+
+    @Override
+    protected double computePrefHeight(double width) {
+        return (screen == null ? 24 : screen.getRows()) * cellHeight;
+    }
+
+    @Override
+    protected double computeMinWidth(double height) {
+        return 0;
+    }
+
+    @Override
+    protected double computeMinHeight(double width) {
+        return 0;
     }
 
     private void handleKeyPressed(KeyEvent event) {
@@ -275,9 +313,11 @@ public final class TerminalPane extends Region {
     private int[] cellAt(MouseEvent event) {
         int rows = screen == null ? 1 : screen.getRows();
         int cols = screen == null ? 1 : screen.getCols();
+        double x = (event.getX() - offsetX) / scale;
+        double y = (event.getY() - offsetY) / scale;
         return new int[] {
-            Math.max(0, Math.min((int) (event.getY() / cellHeight), rows - 1)),
-            Math.max(0, Math.min((int) (event.getX() / cellWidth), cols - 1))
+            Math.max(0, Math.min((int) Math.floor(y / cellHeight), rows - 1)),
+            Math.max(0, Math.min((int) Math.floor(x / cellWidth), cols - 1))
         };
     }
 

@@ -47,7 +47,7 @@
                         </Menu>
                         <MenuItem text="Preferences..." onAction="#onPreferences" />
                         <SeparatorMenuItem />
-                        <MenuItem fx:id="fullScreenItem" text="Full Screen" accelerator="F11"
+                        <MenuItem fx:id="fullScreenItem" text="Full Screen" accelerator="Alt+Enter"
                                   onAction="#onFullScreenToggle" />
                     </items>
                 </Menu>

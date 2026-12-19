@@ -107,4 +107,18 @@ class TerminalWebSocketIT {
             webSocket.sendClose(WebSocket.NORMAL_CLOSURE, "test done");
         }
     }
+
+    @Test
+    void pageFromAnotherOriginCannotOpenTheSocket() {
+        HttpClient httpClient = HttpClient.newHttpClient();
+        var attempt = httpClient.newWebSocketBuilder()
+            .header("Origin", "http://evil.example")
+            .buildAsync(URI.create("ws://localhost:" + port + "/ws/terminal"), new WebSocket.Listener() {
+            });
+
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.ExecutionException.class,
+            () -> attempt.get(5, TimeUnit.SECONDS));
+        var handshake = (java.net.http.WebSocketHandshakeException) failure.getCause();
+        org.junit.jupiter.api.Assertions.assertEquals(403, handshake.getResponse().statusCode());
+    }
 }

@@ -17,6 +17,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.input.KeyCombination;
 import javafx.stage.Stage;
 
 import org.slf4j.Logger;
@@ -88,6 +89,12 @@ public final class MainWindow {
         this.sessionManager = sessionManager;
         this.preferences = preferences;
 
+        // Esc is the 5250 Clear key, so it must not leave full screen.
+        stage.setFullScreenExitKeyCombination(KeyCombination.NO_MATCH);
+        stage.setFullScreenExitHint("Press Alt+Enter to leave full screen");
+        stage.fullScreenProperty().addListener((obs, was, full) ->
+            fullScreenItem.setText(full ? "Exit Full Screen" : "Full Screen"));
+
         switch (preferences.getColorScheme()) {
             case GREEN_SCREEN -> greenSchemeItem.setSelected(true);
             case WHITE_SCREEN -> whiteSchemeItem.setSelected(true);
@@ -123,6 +130,10 @@ public final class MainWindow {
             if (tab instanceof SessionTab sessionTab) {
                 sessionTab.getTerminalPane().setFontSize(size);
             }
+        }
+        // The screen always fills the window, so the font size sets the natural window size.
+        if (stage != null && !stage.isMaximized() && !stage.isFullScreen()) {
+            stage.sizeToScene();
         }
     }
 
@@ -173,9 +184,7 @@ public final class MainWindow {
 
     @FXML
     private void onFullScreenToggle() {
-        boolean next = !stage.isFullScreen();
-        stage.setFullScreen(next);
-        fullScreenItem.setText(next ? "Exit Full Screen" : "Full Screen");
+        stage.setFullScreen(!stage.isFullScreen());
     }
 
     @FXML
@@ -228,6 +237,7 @@ public final class MainWindow {
             Home / End             -> First field / end of field text
             Backspace / Delete     -> Erase within the field
             Ctrl+Enter             -> Field Exit
+            Alt+Enter              -> Full screen on / off
             Ctrl+Keypad + / -      -> Field Plus / Field Minus
             Alt+R                  -> Reset a stuck keyboard lock
             Alt+A                  -> Attention

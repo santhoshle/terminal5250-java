@@ -71,6 +71,9 @@ public final class FxKeyboardMapper {
         if (event.isAltDown() && !ctrl && code == KeyCode.A) {
             return Optional.of(AidKey.ATTN);
         }
+        if (event.isAltDown() && !ctrl) {
+            return Optional.empty(); // Alt shortcuts belong to the window (e.g. Alt+Enter)
+        }
         if (ctrl && code == KeyCode.F1) {
             return Optional.of(AidKey.HELP);
         }

@@ -135,12 +135,13 @@ JavaScript has no tests and has not been run in a browser.
 
 **Client**
 - No automated tests for the JavaFX classes (only `ScreenText` and preferences are tested).
-- Fixed 24x80, no scaling with the window; F11 goes to the host, not Full Screen.
+- 24x80 only (27x132 is not selectable). The screen scales to the window; Alt+Enter is
+  Full Screen (F11 goes to the host).
 - `font.name` ignored; blink not drawn.
 
 **Web**
-- No authentication, any origin may open the WebSocket, no HTTPS (**high** if
-  reachable by others), no session limit.
+- No built-in HTTPS: use `server.ssl.*` or a TLS proxy (see README). Basic auth is the
+  only login; there is no per-user system access or audit log.
 - No reconnect button; errors only in the browser console.
 - No Help, PA1-PA3, SysReq, Record Backspace, copy/paste; 24x80 only; 3270 font
   not bundled.
@@ -384,6 +385,10 @@ public enum AidKey {
 - Desktop copy takes a rectangle of the screen; paste types each line into the next
   input field (Tab between lines). Hidden-field characters are blank in snapshots, so they
   are never copied. Web has no copy/paste yet.
+- Web access: listens on 127.0.0.1 by default. `tn5250.web.username`/`password` turn on
+  HTTP Basic login; the app refuses to start on a non-loopback `server.address` without
+  them. The terminal WebSocket accepts the page's own origin plus
+  `tn5250.web.allowed-origins`. `tn5250.web.max-sessions` caps open sessions.
 - A clean close by the host moves the session to `DISCONNECTED`.
 - TLS must verify the certificate's host name, and handshake inside `connect()`.
 

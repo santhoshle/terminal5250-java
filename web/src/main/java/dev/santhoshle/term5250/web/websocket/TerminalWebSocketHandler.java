@@ -24,6 +24,7 @@ import dev.santhoshle.term5250.core.protocol.AidKey;
 import dev.santhoshle.term5250.core.session.SessionManager;
 import dev.santhoshle.term5250.web.config.SystemDefinition;
 import dev.santhoshle.term5250.web.config.SystemRegistry;
+import dev.santhoshle.term5250.web.config.WebAccessProperties;
 import dev.santhoshle.term5250.web.dto.KeyInputDto;
 import dev.santhoshle.term5250.web.model.TerminalMessage;
 
@@ -54,7 +55,11 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
     private final Map<String, TerminalSession> activeSessions = new ConcurrentHashMap<>();
     private final Map<String, WebSessionBridge> activeBridges = new ConcurrentHashMap<>();
 
-    public TerminalWebSocketHandler(SystemRegistry systemRegistry, ObjectMapper objectMapper) {
+    private final WebAccessProperties access;
+
+    public TerminalWebSocketHandler(SystemRegistry systemRegistry, ObjectMapper objectMapper,
+                                     WebAccessProperties access) {
+        this.access = access;
         this.systemRegistry = systemRegistry;
         this.objectMapper = objectMapper;
     }
@@ -106,7 +111,14 @@ public class TerminalWebSocketHandler extends TextWebSocketHandler {
         TerminalSession session = sessionManager.createSession();
         WebSessionBridge bridge = new WebSessionBridge(wsSession, system.get().displayName(), objectMapper);
         session.addListener(bridge);
-        activeSessions.put(wsSession.getId(), session);
+        synchronized (activeSessions) {
+            if (activeSessions.size() >= access.getMaxSessions()) {
+                sendFrame(wsSession, TerminalMessage.ErrorMessage.of(
+                    "Too many sessions are open; try again later"));
+                return;
+            }
+            activeSessions.put(wsSession.getId(), session);
+        }
         activeBridges.put(wsSession.getId(), bridge);
 
         // connect() blocks on the TCP handshake, so it must never run on this WebSocket

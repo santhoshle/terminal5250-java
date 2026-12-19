@@ -20,13 +20,20 @@ import dev.santhoshle.term5250.web.websocket.TerminalWebSocketHandler;
 public class WebSocketConfig implements WebSocketConfigurer {
 
     private final TerminalWebSocketHandler terminalWebSocketHandler;
+    private final WebAccessProperties access;
 
-    public WebSocketConfig(TerminalWebSocketHandler terminalWebSocketHandler) {
+    public WebSocketConfig(TerminalWebSocketHandler terminalWebSocketHandler, WebAccessProperties access) {
         this.terminalWebSocketHandler = terminalWebSocketHandler;
+        this.access = access;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(terminalWebSocketHandler, "/ws/terminal").setAllowedOrigins("*");
+        // Without allowed origins Spring accepts only a page served by this same host, which
+        // stops another website from driving a logged-in user's terminal.
+        var registration = registry.addHandler(terminalWebSocketHandler, "/ws/terminal");
+        if (!access.getAllowedOrigins().isEmpty()) {
+            registration.setAllowedOriginPatterns(access.getAllowedOrigins().toArray(String[]::new));
+        }
     }
 }

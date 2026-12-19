@@ -87,6 +87,35 @@ Add or remove systems by editing `tn5250.systems` and the corresponding
 `tn5250.system.<id>.*` block. A system missing a required field fails application
 startup with a clear error rather than silently misbehaving.
 
+## Securing the web client
+
+By default the web client listens on `127.0.0.1`, so only this computer can reach it.
+
+To let other people use it:
+
+1. Set a login. The browser then asks for it, and the terminal WebSocket needs it too:
+   ```
+   TN5250_WEB_USERNAME=operator
+   TN5250_WEB_PASSWORD=choose-a-long-password
+   ```
+   The password may also be stored encoded, as `{bcrypt}$2a$10$...`.
+2. Set `server.address=0.0.0.0`. The app refuses to start on any address other than
+   loopback unless a login is set.
+3. Use HTTPS, or the password travels in clear text. Either let a reverse proxy end TLS
+   (and set `server.forward-headers-strategy=framework` and, if the page's address differs,
+   `tn5250.web.allowed-origins=https://your-host`), or give the app a certificate:
+   ```
+   keytool -genkeypair -alias tn5250 -keyalg RSA -keysize 2048 -validity 365 \
+           -storetype PKCS12 -keystore tn5250.p12
+   java -jar web/target/tn5250-web-*.jar --server.address=0.0.0.0 \
+        --server.ssl.key-store=tn5250.p12 --server.ssl.key-store-password=...
+   ```
+
+The terminal WebSocket only accepts pages served by the same host, so another website
+cannot drive a logged-in user's session. `tn5250.web.max-sessions` (default 20) limits
+how many terminal sessions can be open at once. The 5250 host still asks for its own user
+and password on its sign-on screen.
+
 ## Supported code pages
 
 | `CodePage`   | Region              |
@@ -120,6 +149,7 @@ keys, so both front ends reach the full 5250 AID set via modifier combinations:
 | Home / End            | First field / end of field text (local) |
 | Backspace / Delete    | Erase within the field (local) |
 | Ctrl + Enter          | Field Exit (local) |
+| Alt + Enter           | Full screen on / off (desktop) |
 | Ctrl + keypad + / -   | Field Plus / Field Minus (local) |
 | Alt + R               | Reset a stuck keyboard lock (local) |
 | Alt + A               | Attention     |
