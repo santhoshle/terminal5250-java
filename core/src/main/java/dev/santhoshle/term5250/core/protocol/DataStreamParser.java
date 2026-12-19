@@ -168,98 +168,106 @@ public final class DataStreamParser {
         boolean screenChanged = false;
         Boolean unlock = null;
         int pos = start;
-        while (pos < data.length) {
-            if ((data[pos] & 0xFF) != Tn5250Stream.ESC) {
-                log.warn("Expected ESC at offset {} but found 0x{}; skipping rest of record: {}",
-                    pos, Integer.toHexString(data[pos] & 0xFF), hexDump(data));
-                break;
-            }
-            int command = data[pos + 1] & 0xFF;
-            pos += 2;
-            switch (command) {
-                case Tn5250Stream.CMD_CLEAR_UNIT -> {
-                    clearUnit();
-                    screenChanged = true;
+        try {
+            while (pos < data.length) {
+                if ((data[pos] & 0xFF) != Tn5250Stream.ESC) {
+                    log.warn("Expected ESC at offset {} but found 0x{}; skipping rest of record: {}",
+                        pos, Integer.toHexString(data[pos] & 0xFF), hexDump(data));
+                    break;
                 }
-                case Tn5250Stream.CMD_CLEAR_UNIT_ALTERNATE -> {
-                    pos += 1; // screen-size parameter; the buffer size is fixed by SessionConfig
-                    clearUnit();
-                    screenChanged = true;
-                }
-                case Tn5250Stream.CMD_CLEAR_FORMAT_TABLE -> fieldMap.clear();
-                case Tn5250Stream.CMD_WRITE_TO_DISPLAY -> {
-                    int cc1 = data[pos] & 0xFF;
-                    int cc2 = data[pos + 1] & 0xFF;
-                    pos += 2;
-                    if (resetsModifiedFlags(cc1)) {
-                        fieldMap.resetModifiedFlags();
+                int command = data[pos + 1] & 0xFF;
+                pos += 2;
+                switch (command) {
+                    case Tn5250Stream.CMD_CLEAR_UNIT -> {
+                        clearUnit();
+                        screenChanged = true;
                     }
-                    Cursor cursor = new Cursor();
-                    pos = parseOrders(data, pos, cursor);
-                    fieldMap.finalize(buffer);
-                    if (!cursor.insertCursorSet) {
-                        int home = fieldMap.firstUnprotectedAddress();
-                        if (home >= 0) {
-                            buffer.setCursor(home);
+                    case Tn5250Stream.CMD_CLEAR_UNIT_ALTERNATE -> {
+                        pos += 1; // screen-size parameter; the buffer size is fixed by SessionConfig
+                        clearUnit();
+                        screenChanged = true;
+                    }
+                    case Tn5250Stream.CMD_CLEAR_FORMAT_TABLE -> fieldMap.clear();
+                    case Tn5250Stream.CMD_WRITE_TO_DISPLAY -> {
+                        int cc1 = data[pos] & 0xFF;
+                        int cc2 = data[pos + 1] & 0xFF;
+                        pos += 2;
+                        if (resetsModifiedFlags(cc1)) {
+                            fieldMap.resetModifiedFlags();
                         }
+                        Cursor cursor = new Cursor();
+                        pos = parseOrders(data, pos, cursor);
+                        fieldMap.finalize(buffer);
+                        if (!cursor.insertCursorSet) {
+                            int home = fieldMap.firstUnprotectedAddress();
+                            if (home >= 0) {
+                                buffer.setCursor(home);
+                            }
+                        }
+                        if ((cc2 & CC2_UNLOCK_KEYBOARD) != 0) {
+                            unlock = Boolean.TRUE;
+                        }
+                        screenChanged = true;
                     }
-                    if ((cc2 & CC2_UNLOCK_KEYBOARD) != 0) {
+                    case Tn5250Stream.CMD_WRITE_ERROR_CODE, Tn5250Stream.CMD_WRITE_ERROR_CODE_TO_WINDOW -> {
+                        if (command == Tn5250Stream.CMD_WRITE_ERROR_CODE_TO_WINDOW) {
+                            pos += 2; // window start/end columns
+                        }
+                        synchronized (this) {
+                            clearErrorMessage(); // a second message must not hide the original line
+                            CursorPosition saved = buffer.getCursor();
+                            ScreenCell[] before = buffer.copyCells();
+                            Cursor cursor = new Cursor();
+                            cursor.address = buffer.address(errorRow, 0);
+                            pos = parseOrders(data, pos, cursor);
+                            if (!cursor.insertCursorSet) {
+                                buffer.setCursor(saved.row(), saved.col());
+                            }
+                            beforeError = before;
+                            withError = buffer.copyCells();
+                        }
+                        unlock = Boolean.TRUE;
+                        screenChanged = true;
+                    }
+                    case Tn5250Stream.CMD_READ_INPUT_FIELDS, Tn5250Stream.CMD_READ_MDT_FIELDS,
+                         Tn5250Stream.CMD_READ_MDT_FIELDS_ALT -> {
+                        pos += 2; // CC1, CC2
+                        pendingReadCommand = command;
                         unlock = Boolean.TRUE;
                     }
-                    screenChanged = true;
-                }
-                case Tn5250Stream.CMD_WRITE_ERROR_CODE, Tn5250Stream.CMD_WRITE_ERROR_CODE_TO_WINDOW -> {
-                    if (command == Tn5250Stream.CMD_WRITE_ERROR_CODE_TO_WINDOW) {
-                        pos += 2; // window start/end columns
+                    case Tn5250Stream.CMD_READ_IMMEDIATE, Tn5250Stream.CMD_READ_MDT_IMMEDIATE_ALT ->
+                        log.warn("Read Immediate (0x{}) is not supported; host may wait for input",
+                            Integer.toHexString(command));
+                    case Tn5250Stream.CMD_READ_SCREEN -> sendReadScreenResponse();
+                    case Tn5250Stream.CMD_SAVE_SCREEN -> sendSaveScreenResponse();
+                    case Tn5250Stream.CMD_RESTORE_SCREEN -> {
+                        restoreScreen(data, pos);
+                        pos = data.length;
+                        screenChanged = true;
                     }
-                    synchronized (this) {
-                        clearErrorMessage(); // a second message must not hide the original line
-                        CursorPosition saved = buffer.getCursor();
-                        ScreenCell[] before = buffer.copyCells();
-                        Cursor cursor = new Cursor();
-                        cursor.address = buffer.address(errorRow, 0);
-                        pos = parseOrders(data, pos, cursor);
-                        if (!cursor.insertCursorSet) {
-                            buffer.setCursor(saved.row(), saved.col());
-                        }
-                        beforeError = before;
-                        withError = buffer.copyCells();
+                    case Tn5250Stream.CMD_ROLL -> {
+                        roll(data[pos] & 0xFF, data[pos + 1] & 0xFF, data[pos + 2] & 0xFF);
+                        pos += 3;
+                        screenChanged = true;
                     }
-                    unlock = Boolean.TRUE;
-                    screenChanged = true;
-                }
-                case Tn5250Stream.CMD_READ_INPUT_FIELDS, Tn5250Stream.CMD_READ_MDT_FIELDS,
-                     Tn5250Stream.CMD_READ_MDT_FIELDS_ALT -> {
-                    pos += 2; // CC1, CC2
-                    pendingReadCommand = command;
-                    unlock = Boolean.TRUE;
-                }
-                case Tn5250Stream.CMD_READ_IMMEDIATE, Tn5250Stream.CMD_READ_MDT_IMMEDIATE_ALT ->
-                    log.warn("Read Immediate (0x{}) is not supported; host may wait for input",
-                        Integer.toHexString(command));
-                case Tn5250Stream.CMD_READ_SCREEN -> sendReadScreenResponse();
-                case Tn5250Stream.CMD_SAVE_SCREEN -> sendSaveScreenResponse();
-                case Tn5250Stream.CMD_RESTORE_SCREEN -> {
-                    restoreScreen(data, pos);
-                    pos = data.length;
-                    screenChanged = true;
-                }
-                case Tn5250Stream.CMD_ROLL -> {
-                    roll(data[pos] & 0xFF, data[pos + 1] & 0xFF, data[pos + 2] & 0xFF);
-                    pos += 3;
-                    screenChanged = true;
-                }
-                case Tn5250Stream.CMD_WRITE_STRUCTURED_FIELD -> {
-                    int length = ((data[pos] & 0xFF) << 8) | (data[pos + 1] & 0xFF);
-                    handleStructuredField(data, pos, length);
-                    pos += Math.max(length, 2);
-                }
-                default -> {
-                    log.warn("Unsupported 5250 command 0x{}; skipping rest of record: {}",
-                        Integer.toHexString(command), hexDump(data));
-                    pos = data.length;
+                    case Tn5250Stream.CMD_WRITE_STRUCTURED_FIELD -> {
+                        int length = ((data[pos] & 0xFF) << 8) | (data[pos + 1] & 0xFF);
+                        handleStructuredField(data, pos, length);
+                        pos += Math.max(length, 2);
+                    }
+                    default -> {
+                        log.warn("Unsupported 5250 command 0x{}; skipping rest of record: {}",
+                            Integer.toHexString(command), hexDump(data));
+                        pos = data.length;
+                    }
                 }
             }
+        } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+            // Truncated or corrupt record: keep what was applied, tell the listeners, and
+            // unlock so the user is not stuck behind a screen the host never finished.
+            log.warn("Malformed 5250 command stream ({}): {}", e.getMessage(), hexDump(data));
+            screenChanged = true;
+            unlock = Boolean.TRUE;
         }
 
         if (unlock != null) {
@@ -351,7 +359,9 @@ public final class DataStreamParser {
                 default -> {
                     if (b >= 0x20 && b <= 0x3F) {
                         cursor.attr = CellAttribute.fromDisplayAttribute(b);
-                        buffer.setCell(cursor.address, ' ', cursor.attr);
+                        // The attribute's own position shows as a plain blank, never reverse or
+                        // underlined, as on a real display.
+                        buffer.setCell(cursor.address, ' ', CellAttribute.NORMAL);
                         cursor.address = (cursor.address + 1) % size;
                     } else {
                         putChar(cursor, displayChar(data[pos]), size);

@@ -69,8 +69,10 @@ public final class TelnetClient {
     private final Runnable onHostClosed;
 
     private volatile Socket socket;
+    private volatile Socket connecting; // the socket being opened, so disconnect() can abort it
     private volatile OutputStream out;
     private volatile boolean running;
+    private volatile boolean closed;
 
     public TelnetClient(String host, int port, boolean useTls, int connectTimeoutMs, int readTimeoutMs,
                          String terminalType, String deviceName,
@@ -99,6 +101,18 @@ public final class TelnetClient {
 
     public void connect() throws IOException {
         Socket rawSocket = new Socket();
+        connecting = rawSocket;
+        try {
+            open(rawSocket);
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(rawSocket);
+            throw e;
+        } finally {
+            connecting = null;
+        }
+    }
+
+    private void open(Socket rawSocket) throws IOException {
         rawSocket.connect(new InetSocketAddress(host, port), connectTimeoutMs);
         Socket connected = rawSocket;
         if (useTls) {
@@ -118,6 +132,9 @@ public final class TelnetClient {
             connected = tls;
         }
         connected.setSoTimeout(readTimeoutMs);
+        if (closed) {
+            throw new IOException("Disconnected while connecting");
+        }
         this.socket = connected;
         this.out = connected.getOutputStream();
         this.running = true;
@@ -183,11 +200,7 @@ public final class TelnetClient {
      * Sends one complete GDS record, byte-stuffing any literal 0xFF (IAC) byte as IAC IAC
      * before appending the terminating IAC EOR marker.
      */
-    public synchronized void sendRecord(byte[] data) throws IOException {
-        OutputStream target = out;
-        if (target == null) {
-            throw new IOException("TelnetClient is not connected");
-        }
+    public void sendRecord(byte[] data) throws IOException {
         ByteArrayOutputStream stuffed = new ByteArrayOutputStream(data.length + 8);
         for (byte b : data) {
             stuffed.write(b);
@@ -197,13 +210,27 @@ public final class TelnetClient {
         }
         stuffed.write(IAC);
         stuffed.write(EOR);
-        target.write(stuffed.toByteArray());
+        write(stuffed.toByteArray());
+    }
+
+    /**
+     * Every write to the socket goes through here, from the network thread (negotiation) and
+     * the parser or caller threads (records), so that two messages never interleave.
+     */
+    private synchronized void write(byte[] bytes) throws IOException {
+        OutputStream target = out;
+        if (target == null) {
+            throw new IOException("TelnetClient is not connected");
+        }
+        target.write(bytes);
         target.flush();
     }
 
     public void disconnect() {
+        closed = true;
         running = false;
-        closeQuietly();
+        closeQuietly(connecting); // aborts a connect that is still in progress
+        closeQuietly(socket);
     }
 
     private void handleDo(int option) throws IOException {
@@ -250,8 +277,7 @@ public final class TelnetClient {
         msg.write(terminalType.getBytes(StandardCharsets.US_ASCII));
         msg.write(IAC);
         msg.write(SE);
-        out.write(msg.toByteArray());
-        out.flush();
+        write(msg.toByteArray());
     }
 
     /**
@@ -273,8 +299,7 @@ public final class TelnetClient {
         }
         msg.write(IAC);
         msg.write(SE);
-        out.write(msg.toByteArray());
-        out.flush();
+        write(msg.toByteArray());
     }
 
     /**
@@ -286,10 +311,7 @@ public final class TelnetClient {
     }
 
     private void sendCommand(int command, int option) throws IOException {
-        out.write(IAC);
-        out.write(command);
-        out.write(option);
-        out.flush();
+        write(new byte[] {(byte) IAC, (byte) command, (byte) option});
     }
 
     /** Reads subnegotiation payload bytes up to (not including) the terminating IAC SE. */
@@ -330,7 +352,10 @@ public final class TelnetClient {
     }
 
     private void closeQuietly() {
-        Socket s = socket;
+        closeQuietly(socket);
+    }
+
+    private static void closeQuietly(Socket s) {
         if (s != null) {
             try {
                 s.close();

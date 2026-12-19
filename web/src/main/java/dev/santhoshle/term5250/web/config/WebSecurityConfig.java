@@ -5,8 +5,10 @@ import java.net.UnknownHostException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -51,6 +53,18 @@ public class WebSecurityConfig {
         http.csrf(csrf -> csrf.disable())
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()));
         return http.build();
+    }
+
+    /**
+     * With no login the app trusts the network path (loopback), so it also checks the Host
+     * header, which stops DNS rebinding from a web page. With a login the credentials do that.
+     */
+    @Bean
+    public FilterRegistrationBean<LocalHostFilter> localHostFilter(WebAccessProperties access) {
+        FilterRegistrationBean<LocalHostFilter> registration = new FilterRegistrationBean<>(new LocalHostFilter());
+        registration.setEnabled(!access.authEnabled());
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
     }
 
     @Bean

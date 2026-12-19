@@ -109,6 +109,33 @@ class DataStreamParserTest {
     }
 
     @Test
+    void attributePositionIsAPlainBlank() {
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        s.writeBytes(new byte[] {0x04, 0x40});                  // Clear Unit
+        s.writeBytes(new byte[] {0x04, 0x11, 0x00, 0x08});      // WTD
+        s.writeBytes(new byte[] {0x11, 1, 80});                 // SBA row 1 col 80
+        s.write(0x21);                                          // reverse-video attribute
+        s.writeBytes(ebcdic("TEXT"));
+
+        parser.parseRecord(Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_PUT_GET, 0, s.toByteArray()));
+
+        assertFalse(buffer.getCell(0, 79).attribute().reverseVideo());
+        assertTrue(buffer.getCell(1, 0).attribute().reverseVideo());
+    }
+
+    @Test
+    void truncatedRecordStillNotifiesAndUnlocks() {
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        s.writeBytes(new byte[] {0x04, 0x40});                  // Clear Unit
+        s.writeBytes(new byte[] {0x04, 0x11, 0x00});            // WTD cut off before CC2
+
+        parser.parseRecord(Tn5250Stream.wrapGds(Tn5250Stream.OPCODE_PUT_GET, 0, s.toByteArray()));
+
+        assertEquals(1, received.size());
+        assertFalse(keyboardLock.isLocked());
+    }
+
+    @Test
     void decodesRealPub400SignonScreen() throws Exception {
         byte[] record;
         try (InputStream in = getClass().getResourceAsStream("/streams/signon_pub400.bin")) {

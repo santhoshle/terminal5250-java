@@ -127,8 +127,6 @@ JavaScript has no tests and has not been run in a browser.
 - Mandatory entry/fill and field-exit-required are checked on Enter only, not on
   function keys (the SOH command-key mask is not parsed).
 - Not implemented: Dup, insert mode, Read Immediate, windows (WDSF), extended attributes.
-- Disconnecting while still connecting can leave the socket open.
-- A runtime exception in a listener or the parser can silently stop screen updates.
 - Code pages 273, 280, 284, 285, 297 are unverified (280 is Italy; its comment is wrong).
 - Warning logs can include raw screen data; snapshots keep hidden field values.
 - `KeyboardMap`, `TelnetOption`, `ScreenOrder` appear unused.
@@ -388,7 +386,10 @@ public enum AidKey {
 - Web access: listens on 127.0.0.1 by default. `tn5250.web.username`/`password` turn on
   HTTP Basic login; the app refuses to start on a non-loopback `server.address` without
   them. The terminal WebSocket accepts the page's own origin plus
-  `tn5250.web.allowed-origins`. `tn5250.web.max-sessions` caps open sessions.
+  `tn5250.web.allowed-origins`. `tn5250.web.max-sessions` caps open sessions. Without a
+  login, requests whose `Host` header is not localhost/127.x/::1 get 403 (DNS rebinding).
+- Local edits, AID sends and host records are applied under one `screenLock` in
+  `DefaultTerminalSession`; all socket writes in `TelnetClient` go through one `write()`.
 - A clean close by the host moves the session to `DISCONNECTED`.
 - TLS must verify the certificate's host name, and handshake inside `connect()`.
 

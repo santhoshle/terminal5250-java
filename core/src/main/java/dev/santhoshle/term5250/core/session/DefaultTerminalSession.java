@@ -7,8 +7,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.slf4j.Logger;
@@ -50,6 +52,9 @@ public final class DefaultTerminalSession implements TerminalSession {
 
     private final List<SessionListener> listeners = new CopyOnWriteArrayList<>();
     private final KeyboardLock keyboardLock = new KeyboardLock();
+    // Held while a host record is applied and while a local edit or AID send reads or changes
+    // the screen, so neither sees the other half done. Always taken before any listener lock.
+    private final ReentrantLock screenLock = new ReentrantLock();
 
     private volatile SessionState state = SessionState.DISCONNECTED;
     private volatile SessionConfig config;
@@ -85,52 +90,103 @@ public final class DefaultTerminalSession implements TerminalSession {
         this.parser = new DataStreamParser(screenBuffer, fieldMap, config.codePage(), keyboardLock,
             listeners, client::sendRecord);
 
+        ExecutorService threads = this.executor;
         try {
             client.connect();
         } catch (IOException e) {
+            if (state != SessionState.CONNECTING) {
+                // disconnect() ran while we were connecting: that is not an error
+                shutdown(threads);
+                throw new IOException("Disconnected while connecting", e);
+            }
             for (SessionListener listener : listeners) {
                 listener.onError(e);
             }
             transitionTo(SessionState.ERROR);
-            shutdownExecutor();
+            shutdown(threads);
             throw e;
         }
 
         // Announce CONNECTED before the read loop starts, so an immediate close by the host
         // cannot be overwritten by it.
-        transitionTo(SessionState.CONNECTED);
+        synchronized (this) {
+            if (state != SessionState.CONNECTING || this.executor != threads) {
+                client.disconnect(); // disconnect() ran while we were connecting
+                shutdown(threads);
+                throw new IOException("Disconnected while connecting");
+            }
+            transitionTo(SessionState.CONNECTED);
+        }
 
-        executor.execute(client::runReadLoop);
-        executor.execute(this::parserLoop);
+        try {
+            threads.execute(client::runReadLoop);
+            threads.execute(this::parserLoop);
+        } catch (RejectedExecutionException e) {
+            client.disconnect();
+            throw new IOException("Disconnected while connecting", e);
+        }
     }
 
     private void parserLoop() {
         try {
             while (true) {
                 byte[] record = recordQueue.take();
-                parser.parseRecord(record);
+                screenLock.lock();
+                try {
+                    parser.parseRecord(record);
+                } catch (RuntimeException e) {
+                    // Top-level boundary of the parser thread: a failing record or listener
+                    // must not end screen updates for the rest of the session.
+                    log.warn("Error while processing a host record: {}", e.toString());
+                    reportError(e);
+                } finally {
+                    screenLock.unlock();
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
     }
 
+    private void reportError(Throwable error) {
+        for (SessionListener listener : listeners) {
+            try {
+                listener.onError(error);
+            } catch (RuntimeException e) {
+                log.warn("Listener failed while handling an error: {}", e.toString());
+            }
+        }
+    }
+
     @Override
     public void disconnect() {
-        if (state == SessionState.DISCONNECTED) {
+        TelnetClient client = this.telnetClient;
+        boolean alreadyDisconnected;
+        synchronized (this) {
+            alreadyDisconnected = state == SessionState.DISCONNECTED;
+            if (!alreadyDisconnected && state == SessionState.CONNECTING) {
+                // connect() is blocked in the socket: the new state makes it give up
+                transitionTo(SessionState.DISCONNECTED);
+            }
+        }
+        if (alreadyDisconnected) {
             shutdownExecutor(); // the host may have closed the connection, leaving the parser thread
             return;
         }
-        TelnetClient client = this.telnetClient;
         if (client != null) {
             client.disconnect();
         }
         shutdownExecutor();
-        transitionTo(SessionState.DISCONNECTED);
+        if (state != SessionState.DISCONNECTED) {
+            transitionTo(SessionState.DISCONNECTED);
+        }
     }
 
     private void shutdownExecutor() {
-        ExecutorService ex = this.executor;
+        shutdown(this.executor);
+    }
+
+    private void shutdown(ExecutorService ex) {
         if (ex == null) {
             return;
         }
@@ -146,6 +202,15 @@ public final class DefaultTerminalSession implements TerminalSession {
 
     @Override
     public void sendKey(AidKey aid) {
+        screenLock.lock();
+        try {
+            sendKeyLocked(aid);
+        } finally {
+            screenLock.unlock();
+        }
+    }
+
+    private void sendKeyLocked(AidKey aid) {
         if (state != SessionState.CONNECTED) {
             log.warn("Cannot send key {} while session is {}", aid, state);
             return;
@@ -264,6 +329,15 @@ public final class DefaultTerminalSession implements TerminalSession {
 
     @Override
     public void sendKeys(String text) {
+        screenLock.lock();
+        try {
+            sendKeysLocked(text);
+        } finally {
+            screenLock.unlock();
+        }
+    }
+
+    private void sendKeysLocked(String text) {
         if (acceptsInput()) {
             // Typing over a host error message would mix it into the field's value.
             clearErrorMessage();
@@ -275,6 +349,15 @@ public final class DefaultTerminalSession implements TerminalSession {
 
     @Override
     public void edit(EditKey key) {
+        screenLock.lock();
+        try {
+            editLocked(key);
+        } finally {
+            screenLock.unlock();
+        }
+    }
+
+    private void editLocked(EditKey key) {
         if (key == EditKey.RESET) {
             clearErrorMessage();
             if (keyboardLock.isLocked()) {
@@ -293,6 +376,15 @@ public final class DefaultTerminalSession implements TerminalSession {
 
     @Override
     public void moveCursor(int row, int col) {
+        screenLock.lock();
+        try {
+            moveCursorLocked(row, col);
+        } finally {
+            screenLock.unlock();
+        }
+    }
+
+    private void moveCursorLocked(int row, int col) {
         ScreenBuffer buffer = this.screenBuffer;
         if (acceptsInput() && row >= 0 && row < buffer.getRows() && col >= 0 && col < buffer.getCols()) {
             editor().moveTo(buffer.address(row, col));
@@ -307,6 +399,15 @@ public final class DefaultTerminalSession implements TerminalSession {
 
     @Override
     public void setFieldValue(int fieldIndex, String value) {
+        screenLock.lock();
+        try {
+            setFieldValueLocked(fieldIndex, value);
+        } finally {
+            screenLock.unlock();
+        }
+    }
+
+    private void setFieldValueLocked(int fieldIndex, String value) {
         if (!acceptsInput()) {
             return;
         }

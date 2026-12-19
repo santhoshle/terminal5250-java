@@ -102,4 +102,17 @@ class TelnetClientTest {
         }
         return result;
     }
+
+    @Test
+    @Timeout(10)
+    void connectFailsWhenDisconnectedFirst() throws Exception {
+        try (ServerSocket serverSocket = new ServerSocket(0)) {
+            TelnetClient client = new TelnetClient("127.0.0.1", serverSocket.getLocalPort(), false, 5_000, 0,
+                "IBM-3179-2", "", new LinkedBlockingQueue<>(), new ArrayList<>(), () -> { });
+
+            client.disconnect();
+
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, client::connect);
+        }
+    }
 }

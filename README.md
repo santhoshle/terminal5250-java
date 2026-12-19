@@ -89,7 +89,7 @@ startup with a clear error rather than silently misbehaving.
 
 ## Securing the web client
 
-By default the web client listens on `127.0.0.1`, so only this computer can reach it.
+By default the web client listens on `127.0.0.1`, so only this computer can reach it. Without a login it also answers only to the names `localhost`, `127.x.x.x` and `::1` (a request for any other host name gets 403), which blocks DNS-rebinding attacks from web pages.
 
 To let other people use it:
 

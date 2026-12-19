@@ -40,6 +40,7 @@ public class WebSessionBridge implements SessionListener {
     // Previous snapshot used to compute the dirty-cell diff; null means "no frame sent yet",
     // which is the signal to send every cell on the next update.
     private final AtomicReference<TerminalScreen> previousScreen = new AtomicReference<>();
+    private final Object frameLock = new Object();
     private volatile boolean keyboardLocked;
 
     public WebSessionBridge(WebSocketSession wsSession, String systemName, ObjectMapper objectMapper) {
@@ -51,11 +52,15 @@ public class WebSessionBridge implements SessionListener {
     @Override
     public void onScreenUpdate(ScreenUpdateEvent event) {
         TerminalScreen screen = event.screen();
-        TerminalScreen previous = previousScreen.getAndSet(screen);
-        List<CellDto> dirty = diff(previous, screen);
-        CursorPosition cursor = screen.getCursor();
-        send(TerminalMessage.ScreenUpdate.of(screen.getRows(), screen.getCols(), dirty,
-            cursor.row(), cursor.col(), keyboardLocked));
+        // Updates arrive from the parser thread and from the caller's thread (local edits).
+        // Diffing and sending in one step keeps the frames in the order of the diffs.
+        synchronized (frameLock) {
+            TerminalScreen previous = previousScreen.getAndSet(screen);
+            List<CellDto> dirty = diff(previous, screen);
+            CursorPosition cursor = screen.getCursor();
+            send(TerminalMessage.ScreenUpdate.of(screen.getRows(), screen.getCols(), dirty,
+                cursor.row(), cursor.col(), keyboardLocked));
+        }
     }
 
     @Override
@@ -114,7 +119,8 @@ public class WebSessionBridge implements SessionListener {
                     wsSession.sendMessage(new TextMessage(json));
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
+            // IllegalStateException: the browser closed between the isOpen() check and the send
             log.warn("Failed to send frame to ws session {}: {}", wsSession.getId(), e.getMessage());
         }
     }
